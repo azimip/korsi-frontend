@@ -4,10 +4,11 @@ import { useEffect, useReducer } from "react";
 import type { Locale } from "@/lib/i18n";
 import { type Game, reduce } from "@/lib/pich/game";
 import { Playing } from "./Playing";
-import { Finished, Ready, Review } from "./Screens";
+import { Finished, Handoff } from "./Screens";
 import { Setup } from "./Setup";
 
-const storageKey = (lang: Locale) => `korsi:pich:v1:${lang}`;
+// Change the version when the shape of Game changes, so old saves are ignored.
+const storageKey = (lang: Locale) => `korsi:pich:v2:${lang}`;
 
 function loadGame(lang: Locale): Game | null {
   try {
@@ -34,12 +35,10 @@ export function PichGame({ lang }: { lang: Locale }) {
   if (!game) return <Setup lang={lang} dispatch={dispatch} />;
   const props = { lang, game, dispatch };
   switch (game.phase) {
-    case "ready":
-      return <Ready {...props} />;
+    case "handoff":
+      return <Handoff {...props} />;
     case "playing":
       return <Playing {...props} />;
-    case "review":
-      return <Review {...props} />;
     case "finished":
       return <Finished {...props} />;
   }

@@ -14,8 +14,6 @@ const TEAM_COLORS = [
   ["#17a79d", "#2b0a1a"],
   ["#ffb727", "#2b0a1a"],
   ["#3d5fd9", "#ffffff"],
-  ["#86bf4c", "#2b0a1a"],
-  ["#e58ac0", "#2b0a1a"],
 ];
 
 export function teamStyle(index: number): CSSProperties {

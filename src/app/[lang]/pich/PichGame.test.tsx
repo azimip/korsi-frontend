@@ -1,22 +1,20 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { TURN_MS } from "@/lib/pich/game";
 import { PichGame } from "./PichGame";
 
 const words = Array.from({ length: 30 }, (_, id) => ({ id, text: `word-${id}` }));
 const tap = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const wait = (seconds: number) =>
+  act(() => void vi.advanceTimersByTime(seconds * 1000));
+const strip = () => screen.getAllByRole("listitem").map((row) => row.textContent);
+const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 const reply = (ok: boolean) =>
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok, status: ok ? 200 : 500, json: async () => words })));
 
 async function startGame() {
   await act(async () => tap("Start the game"));
-}
-
-function playTurn(correct: number) {
-  tap("Start the clock");
-  for (let i = 0; i < correct; i++) tap("Correct");
-  tap("Skip");
-  act(() => void vi.advanceTimersByTime(TURN_MS + 200));
 }
 
 beforeEach(() => {
@@ -33,31 +31,65 @@ afterEach(() => {
 
 it("plays a whole game from setup to the winner", async () => {
   render(<PichGame lang="en" />);
-  fireEvent.change(screen.getByLabelText("Name of team 1"), { target: { value: "Foxes" } });
-  fireEvent.click(screen.getByRole("radio", { name: "2" }));
+  type("Name of team 1", "Foxes");
+  type("Name of player 1, team 1", "Sara");
+  type("Name of player 2, team 1", "Ali");
+  fireEvent.click(screen.getByRole("radio", { name: "1 min" }));
   await startGame();
 
-  for (const [points, next] of [[3, "Next team"], [1, "Next team"], [2, "Next team"], [1, "See the results"]] as const) {
-    playTurn(points);
-    expect(screen.getByRole("heading", { name: "Time’s up" })).toBeTruthy();
-    tap(next);
-  }
+  expect(heading()).toBe("Sara");
+  expect(screen.getByText("Ali guesses")).toBeTruthy();
+  tap("Show the word");
+  wait(10);
+  expect(strip()).toEqual(["Foxes0:500 pts", "Team 21:000 pts"]);
+  tap("Skip");
+  wait(5);
+  tap("Correct");
 
-  expect(screen.getByRole("heading", { name: "Foxes wins!" })).toBeTruthy();
-  expect(screen.getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Foxes5", "Team 22"]);
+  // The clocks stand still while the phone is passed on.
+  wait(30);
+  expect(heading()).toBe("Player 1");
+  expect(strip()).toEqual(["Foxes0:451 pts", "Team 21:000 pts"]);
+  tap("Show the word");
+  wait(20);
+  tap("Correct");
+
+  expect(heading()).toBe("Ali");
+  tap("Show the word");
+  wait(46);
+  expect(heading()).toBe("Team 2 wins!");
 });
 
-it("restores the game after a refresh", async () => {
+it("carries on without a team that runs out of time", async () => {
+  render(<PichGame lang="en" />);
+  tap("Add a team");
+  await startGame();
+  tap("Show the word");
+  wait(121);
+
+  expect(screen.getByRole("status").textContent).toBe("Team 1 ran out of time.");
+  expect(strip()).toEqual(["Team 1Out0 pts", "Team 22:000 pts", "Team 32:000 pts"]);
+});
+
+it("allows two to four teams", () => {
+  render(<PichGame lang="en" />);
+  expect(screen.queryByRole("button", { name: "Remove Team 1" })).toBeNull();
+  tap("Add a team");
+  tap("Add a team");
+  expect(screen.queryByRole("button", { name: "Add a team" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Remove Team 4" })).toBeTruthy();
+});
+
+it("restores the game and its clock after a refresh", async () => {
   const { unmount } = render(<PichGame lang="en" />);
   await startGame();
-  tap("Start the clock");
-  tap("Correct");
+  tap("Show the word");
+  wait(10);
   unmount();
+  wait(5);
 
   render(<PichGame lang="en" />);
-  expect(screen.getByRole("timer")).toBeTruthy();
-  act(() => void vi.advanceTimersByTime(TURN_MS + 200));
-  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByRole("timer").textContent).toBe("1:45");
 });
 
 it("lets people retry when the words fail to load", async () => {
@@ -68,5 +100,5 @@ it("lets people retry when the words fail to load", async () => {
 
   reply(true);
   await startGame();
-  expect(screen.getByRole("button", { name: "Start the clock" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Show the word" })).toBeTruthy();
 });

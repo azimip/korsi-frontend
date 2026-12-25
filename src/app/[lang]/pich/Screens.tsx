@@ -1,75 +1,41 @@
 "use client";
 
 import { dictionaries, fill, formatNumber } from "@/lib/i18n";
-import {
-  currentRound,
-  currentTeamIndex,
-  isLastTurn,
-  turnPoints,
-  winners,
-} from "@/lib/pich/game";
+import { currentPlayers, currentTeamIndex, winnerIndex } from "@/lib/pich/game";
 import { unlockSound } from "@/lib/pich/sound";
 import { type ScreenProps, teamStyle } from "./shared";
+import { TeamStrip } from "./TeamStrip";
 
-function Scoreboard({ lang, game, ranked }: Omit<ScreenProps, "dispatch"> & { ranked?: boolean }) {
-  const rows = game.teams.map((team, index) => ({ ...team, index }));
-  if (ranked) rows.sort((a, b) => b.score - a.score);
-  return (
-    <section>
-      <h2 className="font-display text-2xl">{dictionaries[lang].pich.scores}</h2>
-      <ul className="mt-3 space-y-2">
-        {rows.map(({ index, name, score }) => (
-          <li
-            key={index}
-            style={teamStyle(index)}
-            className="flex items-center justify-between gap-4 rounded-2xl px-5 py-2.5 text-lg font-bold"
-          >
-            <span className="min-w-0 truncate">{name}</span>
-            <span className="font-display text-3xl leading-tight font-normal">
-              {formatNumber(lang, score)}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-export function Ready({ lang, game, dispatch }: ScreenProps) {
+/** All clocks are paused here while the phone moves to the next player. */
+export function Handoff({ lang, game, dispatch }: ScreenProps) {
   const t = dictionaries[lang].pich;
   const index = currentTeamIndex(game);
+  const { describer, guesser } = currentPlayers(game);
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-5 pb-8">
-      <header className="flex items-center justify-between text-rose">
-        <p className="font-bold">
-          {fill(t.round, {
-            n: formatNumber(lang, currentRound(game)),
-            total: formatNumber(lang, game.rounds),
-          })}
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-5 pt-3 pb-8">
+      <button
+        type="button"
+        onClick={() => {
+          if (window.confirm(t.quitConfirm)) dispatch({ type: "quit" });
+        }}
+        className="self-end py-2 ps-4 font-bold text-rose"
+      >
+        {t.quit}
+      </button>
+      <TeamStrip lang={lang} game={game} now={0} />
+      {game.justOut !== null && (
+        <p role="status" className="text-center text-lg font-bold text-saffron">
+          {fill(t.teamOut, { name: game.teams[game.justOut].name })}
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            if (window.confirm(t.quitConfirm)) dispatch({ type: "quit" });
-          }}
-          className="py-3 ps-4 font-bold"
-        >
-          {t.quit}
-        </button>
-      </header>
+      )}
       <div
         style={teamStyle(index)}
-        className="mt-2 flex min-h-72 grow flex-col justify-center rounded-3xl p-7 text-center"
+        className="flex min-h-64 grow flex-col justify-center rounded-3xl p-7 text-center"
       >
-        <p className="text-lg font-bold">{t.upNext}</p>
-        <h1 className="font-display text-6xl leading-tight wrap-break-word">
-          {game.teams[index].name}
-        </h1>
-        <p className="mt-5 leading-relaxed">
-          {t.passPhone}
-          <br />
-          {t.swap}
-        </p>
+        <p className="text-lg font-bold">{t.passTo}</p>
+        <h1 className="font-display text-6xl leading-tight wrap-break-word">{describer}</h1>
+        <p className="text-xl font-bold">{game.teams[index].name}</p>
+        <p className="mt-5">{fill(t.guesses, { name: guesser })}</p>
       </div>
       <button
         type="button"
@@ -77,61 +43,9 @@ export function Ready({ lang, game, dispatch }: ScreenProps) {
           unlockSound();
           dispatch({ type: "beginTurn", now: Date.now() });
         }}
-        className="btn mt-4 min-h-20 bg-cream text-2xl text-night"
+        className="btn min-h-24 bg-cream text-2xl text-night"
       >
         {t.ready}
-      </button>
-      <div className="mt-8">
-        <Scoreboard lang={lang} game={game} />
-      </div>
-    </main>
-  );
-}
-
-export function Review({ lang, game, dispatch }: ScreenProps) {
-  const t = dictionaries[lang].pich;
-  const index = currentTeamIndex(game);
-  return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-8 pb-8">
-      <h1 className="font-display text-5xl leading-tight">{t.timeUp}</h1>
-      <div
-        style={teamStyle(index)}
-        className="mt-4 flex items-center justify-between gap-4 rounded-3xl px-6 py-4"
-      >
-        <div className="min-w-0">
-          <p className="truncate text-xl font-bold">{game.teams[index].name}</p>
-          <p>{t.points}</p>
-        </div>
-        <p aria-live="polite" className="font-display text-6xl leading-none">
-          {formatNumber(lang, turnPoints(game))}
-        </p>
-      </div>
-      <p className="mt-6 text-rose">{t.reviewHint}</p>
-      <ul className="mt-3 mb-6 space-y-2">
-        {game.results.map(({ word, correct }, i) => (
-          <li key={i}>
-            <button
-              type="button"
-              aria-pressed={correct}
-              onClick={() => dispatch({ type: "toggle", index: i })}
-              className={`flex min-h-13 w-full items-center justify-between gap-4 rounded-2xl px-5 text-start text-lg font-bold ${
-                correct ? "bg-cream text-night" : "bg-dusk text-rose"
-              }`}
-            >
-              <span>{word.text}</span>
-              <span aria-hidden="true" className="text-2xl">
-                {correct ? "✓" : "×"}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <button
-        type="button"
-        onClick={() => dispatch({ type: "endTurn" })}
-        className="btn btn-main sticky bottom-6 mt-auto"
-      >
-        {isLastTurn(game) ? t.seeResults : t.nextTeam}
       </button>
     </main>
   );
@@ -139,13 +53,38 @@ export function Review({ lang, game, dispatch }: ScreenProps) {
 
 export function Finished({ lang, game, dispatch }: ScreenProps) {
   const t = dictionaries[lang].pich;
-  const best = winners(game);
+  const winner = winnerIndex(game);
+  const rows = game.teams
+    .map((team, index) => ({ ...team, index }))
+    .sort(
+      (a, b) =>
+        Number(b.index === winner) - Number(a.index === winner) || b.score - a.score,
+    );
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-8 px-5 py-10">
       <h1 className="text-center font-display text-6xl leading-tight text-saffron wrap-break-word">
-        {best.length === 1 ? fill(t.winner, { name: best[0].name }) : t.tie}
+        {fill(t.winner, { name: game.teams[winner].name })}
       </h1>
-      <Scoreboard lang={lang} game={game} ranked />
+      <section>
+        <h2 className="font-display text-2xl">{t.scores}</h2>
+        <ul className="mt-3 space-y-2">
+          {rows.map(({ index, name, players, score }) => (
+            <li
+              key={index}
+              style={teamStyle(index)}
+              className="flex items-center justify-between gap-4 rounded-2xl px-5 py-2.5"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-lg font-bold">{name}</p>
+                <p className="truncate text-sm">{players.join(lang === "fa" ? "، " : ", ")}</p>
+              </div>
+              <span className="font-display text-3xl leading-tight">
+                {formatNumber(lang, score)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
       <div className="space-y-3">
         <button
           type="button"

@@ -1,50 +1,66 @@
-export const TURN_MS = 60_000;
 export const MIN_TEAMS = 2;
-export const MAX_TEAMS = 6;
-// Even numbers only, so both partners describe equally often.
-export const ROUND_OPTIONS = [2, 4, 6] as const;
+export const MAX_TEAMS = 4;
+export const MINUTE_OPTIONS = [1, 2, 3, 5] as const;
+export const DEFAULT_MINUTES = 2;
 
 export type Word = { id: number; text: string };
-export type Team = { name: string; score: number };
-export type Result = { word: Word; correct: boolean };
+export type TeamSetup = { name: string; players: [string, string] };
+export type Team = TeamSetup & {
+  score: number;
+  /** Milliseconds left. Only updated when the team's turn ends. */
+  timeLeft: number;
+};
 
 export type Game = {
-  phase: "ready" | "playing" | "review" | "finished";
+  phase: "handoff" | "playing" | "finished";
   teams: Team[];
-  rounds: number;
-  /** Turns completed so far, across all teams. */
-  turn: number;
+  /** Milliseconds each team starts with. */
+  timeLimit: number;
+  /**
+   * Who has the phone. Seats go around the circle: the first player of every
+   * team, then the second player of every team (a1, b1, a2, b2).
+   */
+  seat: number;
   words: Word[];
   /** Position in the shuffled words. Keeps advancing across rematches. */
   cursor: number;
-  results: Result[];
+  /** When the current team's clock hits zero. Only meaningful while playing. */
   deadline: number;
+  /** The team that ran out of time on the previous turn, if any. */
+  justOut: number | null;
 };
 
 export type Action =
-  | { type: "start"; teams: string[]; rounds: number; words: Word[] }
+  | { type: "start"; teams: TeamSetup[]; minutes: number; words: Word[] }
   | { type: "beginTurn"; now: number }
-  | { type: "mark"; correct: boolean; now: number }
+  | { type: "correct"; now: number }
+  | { type: "skip"; now: number }
   | { type: "timeUp" }
-  | { type: "toggle"; index: number }
-  | { type: "endTurn" }
   | { type: "rematch" }
   | { type: "quit" };
 
 export const currentWord = (game: Game) =>
   game.words[game.cursor % game.words.length];
-export const currentTeamIndex = (game: Game) => game.turn % game.teams.length;
-export const currentRound = (game: Game) =>
-  Math.floor(game.turn / game.teams.length) + 1;
-export const isLastTurn = (game: Game) =>
-  game.turn + 1 === game.teams.length * game.rounds;
-export const turnPoints = (game: Game) =>
-  game.results.filter((result) => result.correct).length;
 
-export function winners(game: Game): Team[] {
-  const best = Math.max(...game.teams.map((team) => team.score));
-  return game.teams.filter((team) => team.score === best);
+export const currentTeamIndex = (game: Game) => game.seat % game.teams.length;
+
+export function currentPlayers(game: Game) {
+  const { players } = game.teams[currentTeamIndex(game)];
+  const describer = Math.floor(game.seat / game.teams.length);
+  return { describer: players[describer], guesser: players[1 - describer] };
 }
+
+/** Time left for a team right now, including the turn in progress. */
+export function timeLeft(game: Game, team: number, now: number): number {
+  if (game.phase !== "playing" || team !== currentTeamIndex(game)) {
+    return game.teams[team].timeLeft;
+  }
+  return Math.min(game.teams[team].timeLeft, Math.max(0, game.deadline - now));
+}
+
+/** The last team with time left. Only meaningful once the game is finished. */
+export const winnerIndex = (game: Game) =>
+  game.teams.findIndex((team) => team.timeLeft > 0);
 
 export function shuffle<T>(items: readonly T[], random = Math.random): T[] {
   const result = [...items];
@@ -55,74 +71,74 @@ export function shuffle<T>(items: readonly T[], random = Math.random): T[] {
   return result;
 }
 
-const recordCurrentWord = (game: Game, correct: boolean): Game => ({
-  ...game,
-  results: [...game.results, { word: currentWord(game), correct }],
-  cursor: game.cursor + 1,
-});
+/** The next seat around the circle whose team still has time. */
+function nextSeat(teams: Team[], seat: number): number {
+  const seats = teams.length * 2;
+  let next = (seat + 1) % seats;
+  while (teams[next % teams.length].timeLeft === 0) next = (next + 1) % seats;
+  return next;
+}
+
+/** Ends the current turn, saves the team's changes and passes the phone on. */
+function endTurn(game: Game, changes: Partial<Team>): Game {
+  const current = currentTeamIndex(game);
+  const teams = game.teams.map((team, i) =>
+    i === current ? { ...team, ...changes } : team,
+  );
+  const teamsLeft = teams.filter((team) => team.timeLeft > 0).length;
+  return {
+    ...game,
+    phase: teamsLeft > 1 ? "handoff" : "finished",
+    teams,
+    // With no other team left there is no next seat to look for.
+    seat: teamsLeft > 1 ? nextSeat(teams, game.seat) : game.seat,
+    cursor: game.cursor + 1,
+    justOut: teams[current].timeLeft === 0 ? current : null,
+  };
+}
 
 /** The rules of Pich. `null` means no game is running (the setup screen). */
 export function reduce(game: Game | null, action: Action): Game | null {
   if (action.type === "start") {
+    const timeLimit = action.minutes * 60_000;
     return {
-      phase: "ready",
-      teams: action.teams.map((name) => ({ name, score: 0 })),
-      rounds: action.rounds,
-      turn: 0,
+      phase: "handoff",
+      teams: action.teams.map((team) => ({ ...team, score: 0, timeLeft: timeLimit })),
+      timeLimit,
+      seat: 0,
       words: action.words,
       cursor: 0,
-      results: [],
       deadline: 0,
+      justOut: null,
     };
   }
   if (!game || action.type === "quit") return null;
 
+  const team = game.teams[currentTeamIndex(game)];
   switch (action.type) {
     case "beginTurn":
-      if (game.phase !== "ready") return game;
-      return {
-        ...game,
-        phase: "playing",
-        results: [],
-        deadline: action.now + TURN_MS,
-      };
-    case "mark":
+      if (game.phase !== "handoff") return game;
+      return { ...game, phase: "playing", deadline: action.now + team.timeLeft };
+    case "correct":
       if (game.phase !== "playing" || action.now >= game.deadline) return game;
-      return recordCurrentWord(game, action.correct);
+      return endTurn(game, {
+        score: team.score + 1,
+        timeLeft: timeLeft(game, currentTeamIndex(game), action.now),
+      });
+    case "skip":
+      if (game.phase !== "playing" || action.now >= game.deadline) return game;
+      return { ...game, cursor: game.cursor + 1 };
     case "timeUp":
       if (game.phase !== "playing") return game;
-      // The word on screen joins the list as missed. The group can still
-      // count it during review if the guess beat the buzzer.
-      return { ...recordCurrentWord(game, false), phase: "review" };
-    case "toggle":
-      if (game.phase !== "review") return game;
-      return {
-        ...game,
-        results: game.results.map((result, i) =>
-          i === action.index ? { ...result, correct: !result.correct } : result,
-        ),
-      };
-    case "endTurn": {
-      if (game.phase !== "review") return game;
-      const team = currentTeamIndex(game);
-      const points = turnPoints(game);
-      return {
-        ...game,
-        phase: isLastTurn(game) ? "finished" : "ready",
-        teams: game.teams.map((t, i) =>
-          i === team ? { ...t, score: t.score + points } : t,
-        ),
-        turn: game.turn + 1,
-        results: [],
-      };
-    }
+      return endTurn(game, { timeLeft: 0 });
     case "rematch":
       if (game.phase !== "finished") return game;
       return {
         ...game,
-        phase: "ready",
-        teams: game.teams.map((team) => ({ ...team, score: 0 })),
-        turn: 0,
+        phase: "handoff",
+        teams: game.teams.map((t) => ({ ...t, score: 0, timeLeft: game.timeLimit })),
+        seat: 0,
+        justOut: null,
       };
   }
 }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { fill, formatNumber, preferredLocale } from "./i18n";
+import { fill, formatClock, formatNumber, preferredLocale } from "./i18n";
 
 it("picks the visitor's language", () => {
   expect(preferredLocale("fa-IR,fa;q=0.9,en;q=0.8")).toBe("fa");
@@ -13,6 +13,13 @@ it("picks the visitor's language", () => {
 it("formats numbers with Persian digits", () => {
   expect(formatNumber("fa", 60)).toBe("۶۰");
   expect(formatNumber("en", 60)).toBe("60");
+});
+
+it("formats clocks", () => {
+  expect(formatClock("en", 120_000)).toBe("2:00");
+  expect(formatClock("en", 64_100)).toBe("1:05");
+  expect(formatClock("en", 1)).toBe("0:01");
+  expect(formatClock("fa", 65_000)).toBe("۱:۰۵");
 });
 
 it("fills placeholders", () => {
