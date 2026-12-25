@@ -7,17 +7,17 @@ export const DEFAULT_MINUTES = 2;
 export const PASS_MS = 1_000;
 /** Longer wait when a new twist appears, so there is time to read it. */
 export const NEW_TWIST_MS = 3_000;
-/** Brutal: what a skip costs you, and what a correct guess costs every rival. */
+/** Forbidden: what saying a forbidden word costs. */
 export const PENALTY_MS = 5_000;
 export const BOMB_LIVES = 3;
 
 /**
  * original: every team has a clock, the last one with time left wins.
- * brutal: original, but skips cost time and correct guesses hurt the rivals.
+ * forbidden: original, plus three words per word that nobody may say.
  * twisted: original, plus a rule for describing that changes every lap.
  * bomb: no clocks. A hidden fuse burns; the team holding it loses a life.
  */
-export const MODES = ["original", "brutal", "twisted", "bomb"] as const;
+export const MODES = ["original", "forbidden", "twisted", "bomb"] as const;
 export type Mode = (typeof MODES)[number];
 
 /**
@@ -28,7 +28,16 @@ export type Mode = (typeof MODES)[number];
 export const PACES = ["hectic", "relaxed"] as const;
 export type Pace = (typeof PACES)[number];
 
-export type Word = { id: number; text: string };
+/** Words get harder in this many steps. Matches the ratings in the admin. */
+export const LEVELS = 3;
+
+export type Word = {
+  id: number;
+  text: string;
+  /** 1 (easy) to 3 (hard). */
+  difficulty: number;
+  forbidden: string[];
+};
 export type TeamSetup = { name: string; players: [string, string] };
 export type Team = TeamSetup & {
   score: number;
@@ -49,13 +58,15 @@ export type Game = {
    * team, then the second player of every team (a1, b1, a2, b2).
    */
   seat: number;
-  /** Goes up each time every team has had a turn. */
-  lap: number;
-  /** Shuffled positions in the list of twists, one per lap. */
-  twists: number[];
-  words: Word[];
-  /** Position in the shuffled words. Keeps advancing across rematches. */
-  cursor: number;
+  /** Shuffled rules for Twisted Pich. Moves on every lap, or when players ask. */
+  twists: string[];
+  twistCursor: number;
+  /** Shuffled words, one pile per difficulty. */
+  piles: Word[][];
+  /** Position in each pile. Keeps advancing across rematches. */
+  cursors: number[];
+  /** The pile in use, from 0. Only changes between laps, so it is fair. */
+  level: number;
   /** When the current clock or fuse starts. Taps before this are ignored. */
   startsAt: number;
   /** When the current clock or fuse hits zero. Only meaningful while playing. */
@@ -68,8 +79,6 @@ export type Game = {
     out: number[];
     /** Bomb: the team it went off on. */
     boom: number | null;
-    /** Brutal: the team that took time from the others. */
-    attacker: number | null;
   };
 };
 
@@ -81,24 +90,42 @@ export type Action =
       teams: TeamSetup[];
       minutes: number;
       words: Word[];
-      twists: number[];
+      twists: string[];
     }
   /** `fuse` is only used when a new bomb has to be lit. */
   | { type: "beginTurn"; now: number; fuse: number }
   | { type: "correct"; now: number }
   | { type: "skip"; now: number }
+  /** Forbidden: the describer said a forbidden word. */
+  | { type: "foul"; now: number }
+  /** Twisted: nobody likes the rule, so swap it. */
+  | { type: "newTwist"; now: number }
   | { type: "timeUp" }
   | { type: "pause"; now: number }
   | { type: "rematch" }
   | { type: "quit" };
 
-const NOTHING: Game["lastTurn"] = { out: [], boom: null, attacker: null };
+const NOTHING: Game["lastTurn"] = { out: [], boom: null };
 
-export const currentWord = (game: Game) =>
-  game.words[game.cursor % game.words.length];
+export function currentWord({ piles, cursors, level }: Game) {
+  const pile = piles[level];
+  return pile[cursors[level] % pile.length];
+}
+
+const nextWord = (game: Game): Game => ({
+  ...game,
+  cursors: game.cursors.map((cursor, i) => (i === game.level ? cursor + 1 : cursor)),
+});
+
+function sortIntoPiles(words: Word[]): Word[][] {
+  return Array.from({ length: LEVELS }, (_, i) => {
+    const pile = words.filter((word) => word.difficulty === i + 1);
+    return pile.length > 0 ? pile : words;
+  });
+}
 
 export const currentTwist = (game: Game) =>
-  game.twists[game.lap % game.twists.length];
+  game.twists[game.twistCursor % game.twists.length];
 
 export const currentTeamIndex = (game: Game) => game.seat % game.teams.length;
 
@@ -135,9 +162,15 @@ export function shuffle<T>(items: readonly T[], random = Math.random): T[] {
   return result;
 }
 
-/** Somewhere between 20 and 50 seconds. */
-export const randomFuse = (random = Math.random) =>
-  20_000 + Math.floor(random() * 30_000);
+/** Which pile fits how much of all the time (or lives) has been used up. */
+function levelFor({ mode, teams, timeLimit }: Game): number {
+  const left = teams.reduce(
+    (sum, team) =>
+      sum + (mode === "bomb" ? team.lives / BOMB_LIVES : team.timeLeft / timeLimit),
+    0,
+  );
+  return Math.min(LEVELS - 1, Math.floor((1 - left / teams.length) * LEVELS));
+}
 
 const startTurn = (game: Game, startsAt: number): Game => ({
   ...game,
@@ -157,9 +190,8 @@ function endTurn(
 ): Game {
   const out = teams.flatMap((team, i) => (isIn(game.teams[i]) && !isIn(team) ? [i] : []));
   const next: Game = {
-    ...game,
+    ...nextWord(game),
     teams,
-    cursor: game.cursor + 1,
     lastTurn: { ...NOTHING, ...events, out },
   };
   if (teams.filter(isIn).length <= 1) return { ...next, phase: "finished" };
@@ -168,7 +200,10 @@ function endTurn(
   while (!isIn(teams[currentTeamIndex(next)]));
 
   const isNewLap = currentTeamIndex(next) <= currentTeamIndex(game);
-  if (isNewLap) next.lap++;
+  if (isNewLap) {
+    next.twistCursor++;
+    next.level = levelFor(next);
+  }
 
   // Hectic goes straight on, except after a bang or a knockout.
   if (game.pace === "relaxed" || out.length > 0 || next.lastTurn.boom !== null) {
@@ -191,6 +226,15 @@ function timeUp(game: Game): Game {
   });
 }
 
+/** Stops the clock or fuse without changing the player or the word. */
+const freeze = (game: Game, now: number): Game => ({
+  ...game,
+  phase: "handoff",
+  teams: game.teams.map((team, i) => ({ ...team, timeLeft: timeLeft(game, i, now) })),
+  fuse: game.mode === "bomb" ? untilDeadline(game, now) : 0,
+  lastTurn: NOTHING,
+});
+
 /** The rules of Pich. `null` means no game is running (the setup screen). */
 export function reduce(game: Game | null, action: Action): Game | null {
   if (action.type === "start") {
@@ -207,10 +251,11 @@ export function reduce(game: Game | null, action: Action): Game | null {
       })),
       timeLimit,
       seat: 0,
-      lap: 0,
       twists: action.twists,
-      words: action.words,
-      cursor: 0,
+      twistCursor: 0,
+      piles: sortIntoPiles(action.words),
+      cursors: Array<number>(LEVELS).fill(0),
+      level: 0,
       startsAt: 0,
       deadline: 0,
       fuse: 0,
@@ -222,8 +267,6 @@ export function reduce(game: Game | null, action: Action): Game | null {
   const current = currentTeamIndex(game);
   const canTap = (now: number) =>
     game.phase === "playing" && now >= game.startsAt && now < game.deadline;
-  const fuseLeft = (now: number) =>
-    game.mode === "bomb" ? untilDeadline(game, now) : 0;
 
   switch (action.type) {
     case "beginTurn":
@@ -231,45 +274,33 @@ export function reduce(game: Game | null, action: Action): Game | null {
       return startTurn({ ...game, fuse: game.fuse || action.fuse }, action.now);
     case "correct": {
       if (!canTap(action.now)) return game;
-      const isBrutal = game.mode === "brutal";
-      const teams = game.teams.map((team, i) => {
-        if (i === current) {
-          return {
-            ...team,
-            score: team.score + 1,
-            timeLeft: timeLeft(game, i, action.now),
-          };
-        }
-        return isBrutal
-          ? { ...team, timeLeft: Math.max(0, team.timeLeft - PENALTY_MS) }
-          : team;
-      });
-      return endTurn({ ...game, fuse: fuseLeft(action.now) }, teams, action.now, {
-        attacker: isBrutal ? current : null,
-      });
+      const { teams, fuse } = freeze(game, action.now);
+      return endTurn(
+        { ...game, fuse },
+        teams.map((team, i) => (i === current ? { ...team, score: team.score + 1 } : team)),
+        action.now,
+      );
     }
-    case "skip": {
-      if (!canTap(action.now)) return game;
-      if (game.mode !== "brutal") return { ...game, cursor: game.cursor + 1 };
+    case "skip":
+      return canTap(action.now) ? nextWord(game) : game;
+    case "foul": {
+      if (game.mode !== "forbidden" || !canTap(action.now)) return game;
       const deadline = game.deadline - PENALTY_MS;
-      if (action.now >= deadline) return timeUp(game);
-      return { ...game, deadline, cursor: game.cursor + 1 };
+      return action.now >= deadline ? timeUp(game) : { ...nextWord(game), deadline };
+    }
+    case "newTwist": {
+      if (game.mode !== "twisted") return game;
+      const next = { ...game, twistCursor: game.twistCursor + 1 };
+      if (game.phase === "handoff") return next;
+      if (game.phase !== "playing" || action.now >= game.deadline) return game;
+      return startTurn(freeze(next, action.now), action.now + NEW_TWIST_MS);
     }
     case "timeUp":
       return game.phase === "playing" ? timeUp(game) : game;
     case "pause":
       // Same player, same word: pausing must not work as a free skip.
       if (game.phase !== "playing" || action.now >= game.deadline) return game;
-      return {
-        ...game,
-        phase: "handoff",
-        teams: game.teams.map((team, i) => ({
-          ...team,
-          timeLeft: timeLeft(game, i, action.now),
-        })),
-        fuse: fuseLeft(action.now),
-        lastTurn: NOTHING,
-      };
+      return freeze(game, action.now);
     case "rematch":
       if (game.phase !== "finished") return game;
       return {
@@ -282,7 +313,8 @@ export function reduce(game: Game | null, action: Action): Game | null {
           lives: BOMB_LIVES,
         })),
         seat: 0,
-        lap: game.lap + 1,
+        twistCursor: game.twistCursor + 1,
+        level: 0,
         fuse: 0,
         lastTurn: NOTHING,
       };

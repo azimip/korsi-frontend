@@ -9,7 +9,7 @@ import { Finished, Handoff } from "./Screens";
 import { Setup } from "./Setup";
 
 // Change the version when the shape of Game changes, so old saves are ignored.
-const storageKey = (lang: Locale) => `korsi:pich:v4:${lang}`;
+const storageKey = (lang: Locale) => `korsi:pich:v5:${lang}`;
 
 export function PichGame({ lang }: { lang: Locale }) {
   const [game, dispatch] = useReducer(reduce, storageKey(lang), load<Game>);

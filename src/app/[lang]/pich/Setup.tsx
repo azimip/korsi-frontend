@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type Dispatch, type FormEvent, useRef, useState } from "react";
 import { dictionaries, fill, formatNumber, type Locale } from "@/lib/i18n";
-import { fetchWords } from "@/lib/pich/api";
+import { fetchTwists, fetchWords } from "@/lib/pich/api";
 import {
   type Action,
   DEFAULT_MINUTES,
@@ -47,7 +47,10 @@ export function Setup({
     () => saved?.teams ?? Array.from({ length: MIN_TEAMS }, (_, id) => emptyTeam(id)),
   );
   const nextId = useRef(Math.max(...teams.map((team) => team.id)) + 1);
-  const [mode, setMode] = useState<Mode>(saved?.mode ?? "original");
+  const [mode, setMode] = useState<Mode>(
+    // A saved mode may have been retired since.
+    MODES.find((option) => option === saved?.mode) ?? "original",
+  );
   const [minutes, setMinutes] = useState<number>(saved?.minutes ?? DEFAULT_MINUTES);
   const [pace, setPace] = useState<Pace>(saved?.pace ?? "hectic");
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
@@ -64,12 +67,18 @@ export function Setup({
     event.preventDefault();
     setStatus("loading");
     try {
-      const words = shuffle(await fetchWords(lang));
+      const [words, twists] = await Promise.all([
+        fetchWords(lang),
+        mode === "twisted" ? fetchTwists(lang) : [],
+      ]);
       save(setupKey(lang), { mode, pace, minutes, teams } satisfies SavedSetup);
       dispatch({
         type: "start",
         mode,
-        twists: shuffle(t.pich.twists.map((_, i) => i)),
+        twists: shuffle(twists),
+        words: shuffle(
+          mode === "forbidden" ? words.filter((word) => word.forbidden.length > 0) : words,
+        ),
         teams: teams.map(({ name, players: [first, second] }, i) => ({
           name: name.trim() || defaultName(i),
           players: [
@@ -79,7 +88,6 @@ export function Setup({
         })),
         minutes,
         pace,
-        words,
       });
     } catch {
       setStatus("error");

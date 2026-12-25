@@ -2,7 +2,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PichGame } from "./PichGame";
 
-const words = Array.from({ length: 30 }, (_, id) => ({ id, text: `word-${id}` }));
+const words = Array.from({ length: 30 }, (_, id) => ({
+  id,
+  text: `word-${id}`,
+  difficulty: 1,
+  // One word has no forbidden words yet, like a word just added in the admin.
+  forbidden: id === 0 ? [] : [`no-${id}`, "never", "nope"],
+}));
+const twists = [{ text: "Sing it." }, { text: "Whisper." }, { text: "Mime it." }];
 const tap = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -12,7 +19,11 @@ const pick = (name: string) => fireEvent.click(screen.getByRole("radio", { name 
 const strip = () => screen.getAllByRole("listitem").map((row) => row.textContent);
 const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 const reply = (ok: boolean) =>
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok, status: ok ? 200 : 500, json: async () => words })));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
+    ok,
+    status: ok ? 200 : 500,
+    json: async () => (url.startsWith("/api/pich/twists?lang=en") ? twists : words),
+  })));
 
 async function startGame() {
   await act(async () => tap("Start the game"));
@@ -98,31 +109,50 @@ it("carries on without a team that runs out of time", async () => {
   expect(strip()).toEqual(["Team 1Out0 pts", "Team 22:000 pts", "Team 32:000 pts"]);
 });
 
-it("plays brutal mode: guesses hurt rivals, skips hurt you", async () => {
+it("plays forbidden mode and takes 5 seconds for a slip", async () => {
   render(<PichGame lang="en" />);
-  pick("Brutal Pich");
+  pick("Forbidden Pich");
   await startGame();
   tap("Show the word");
-  tap("Skip (lose 5 seconds)");
-  tap("Correct");
-  expect(strip()).toEqual(["Team 11:551 pts", "Team 21:55−5 sec"]);
-  wait(3);
-  expect(strip()[1]).toBe("Team 21:530 pts");
+  expect(screen.getByText(/^no-/)).toBeTruthy();
+  expect(screen.getByText("never")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Said it!/ }));
+  expect(screen.getByRole("timer").textContent).toBe("1:55");
+  for (let i = 0; i < 40; i++) {
+    tap("Skip");
+    expect(screen.queryByText("word-0")).toBeNull();
+  }
 });
 
-it("plays twisted mode with a rule on screen that changes every lap", async () => {
+it("plays twisted mode with a rule that changes every lap or on request", async () => {
   render(<PichGame lang="en" />);
   pick("Twisted Pich");
   await startGame();
   const rule = () => screen.getByRole("status").textContent;
   const first = rule();
-  expect(first).toMatch(/^The rule.+/);
+  expect(twists.map((twist) => twist.text)).toContain(first);
   tap("Show the word");
   tap("Correct");
   expect(rule()).toBe(first);
   wait(2);
   tap("Correct");
-  expect(rule()).not.toBe(first);
+  const second = rule();
+  expect(second).not.toBe(first);
+  tap("Another rule");
+  expect(rule()).not.toBe(second);
+});
+
+it("falls back to the original mode when the saved one is gone", () => {
+  localStorage.setItem(
+    "korsi:pich:setup:v1:en",
+    JSON.stringify({ mode: "brutal", pace: "hectic", minutes: 2, teams: [
+      { id: 0, name: "Foxes", players: ["", ""] },
+      { id: 1, name: "", players: ["", ""] },
+    ] }),
+  );
+  render(<PichGame lang="en" />);
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Original Pich" }).checked).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>("Name of team 1").value).toBe("Foxes");
 });
 
 it("plays bomb mode without clocks until one team has lives left", async () => {
@@ -133,7 +163,7 @@ it("plays bomb mode without clocks until one team has lives left", async () => {
   for (const lives of [2, 1, 0]) {
     tap("Show the word"); // Team 1 always loses, team 2 passes the bomb on.
     expect(screen.queryByRole("timer")).toBeNull();
-    wait(51);
+    wait(61);
     if (lives === 0) break;
     expect(screen.getByRole("status").textContent).toBe("Boom! Team 1 lost a life.");
     expect(screen.getByRole("img", { name: `${lives} of 3 lives left` })).toBeTruthy();

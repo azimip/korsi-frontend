@@ -2,9 +2,6 @@ import { dictionaries, fill, formatClock, formatNumber } from "@/lib/i18n";
 import { BOMB_LIVES, currentTeamIndex, isIn, timeLeft } from "@/lib/pich/game";
 import { type ScreenProps, teamStyle } from "./shared";
 
-// How long rivals see that a correct guess cost them time in Brutal Pich.
-const HIT_VISIBLE_MS = 1_000;
-
 /** Every team's clock (or lives) and score. The team whose turn it is gets an outline. */
 export function TeamStrip({
   lang,
@@ -12,10 +9,6 @@ export function TeamStrip({
   now,
 }: Omit<ScreenProps, "dispatch"> & { now: number }) {
   const t = dictionaries[lang].pich;
-  const { attacker } = game.lastTurn;
-  const showHits =
-    attacker !== null &&
-    (game.phase === "handoff" || now < game.startsAt + HIT_VISIBLE_MS);
   return (
     <ul
       className="grid gap-2 rounded-2xl bg-night p-2"
@@ -43,13 +36,9 @@ export function TeamStrip({
                 formatClock(lang, timeLeft(game, i, now))
               )}
             </p>
-            {showHits && i !== attacker && !isOut ? (
-              <p className="truncate text-sm font-bold">{t.hit}</p>
-            ) : (
-              <p className="text-sm">
-                {fill(t.points, { n: formatNumber(lang, team.score) })}
-              </p>
-            )}
+            <p className="text-sm">
+              {fill(t.points, { n: formatNumber(lang, team.score) })}
+            </p>
           </li>
         );
       })}

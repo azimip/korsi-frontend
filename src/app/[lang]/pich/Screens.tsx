@@ -4,9 +4,9 @@ import { dictionaries, fill, formatClock, formatNumber } from "@/lib/i18n";
 import {
   currentPlayers,
   currentTeamIndex,
-  randomFuse,
   winnerIndex,
 } from "@/lib/pich/game";
+import { randomFuse } from "@/lib/pich/bomb";
 import { unlockSound } from "@/lib/pich/sound";
 import { type ScreenProps, teamStyle } from "./shared";
 import { TeamStrip } from "./TeamStrip";
@@ -44,7 +44,7 @@ export function Handoff({ lang, game, dispatch }: ScreenProps) {
           ))}
         </div>
       )}
-      <Twist lang={lang} game={game} />
+      <Twist lang={lang} game={game} dispatch={dispatch} />
       <div
         style={teamStyle(index)}
         className="flex min-h-64 grow flex-col justify-center rounded-3xl p-7 text-center"

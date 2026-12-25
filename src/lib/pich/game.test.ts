@@ -15,7 +15,14 @@ import {
   winnerIndex,
 } from "./game";
 
-const words = Array.from({ length: 8 }, (_, id) => ({ id, text: `w${id}` }));
+const makeWords = (difficulty: number) =>
+  Array.from({ length: 8 }, (_, i) => ({
+    id: difficulty * 100 + i,
+    text: `w${difficulty}-${i}`,
+    difficulty,
+    forbidden: ["x", "y", "z"],
+  }));
+const words = makeWords(1);
 const LIMIT = 120_000;
 
 const start = (
@@ -25,7 +32,7 @@ const start = (
 ): Action => ({
   type: "start",
   mode,
-  twists: [4, 2, 7],
+  twists: ["sing", "whisper", "mime"],
   teams: ["a", "b", "c", "d"].slice(0, count).map((t) => ({
     name: t.toUpperCase(),
     players: [`${t}1`, `${t}2`] as [string, string],
@@ -79,7 +86,7 @@ describe("Pich rules", () => {
     const before = run(null, start(), begin);
     const game = run(before, skip());
     expect(currentWord(game)).toEqual(words[1]);
-    expect({ ...game, cursor: 0 }).toEqual(before);
+    expect({ ...game, cursors: before.cursors }).toEqual(before);
   });
 
   it("drops a team that runs out of time and skips its seats", () => {
@@ -166,57 +173,87 @@ describe("hectic pace", () => {
   });
 });
 
-describe("brutal mode", () => {
-  const brutal = (count = 2, pace: Pace = "relaxed") => run(null, start(count, pace, "brutal"));
+describe("difficulty", () => {
+  const all = [...makeWords(3), ...makeWords(1), ...makeWords(2)];
+  const levels = (mode: Mode, turnMs: number, turns: number) => {
+    let game = run(null, { ...start(2, "relaxed", mode), words: all } as Action);
+    const seen = [];
+    for (let i = 0; i < turns && game.phase !== "finished"; i++) {
+      expect(currentWord(game).difficulty).toBe(game.level + 1);
+      seen.push(game.level + 1);
+      game = run(game, begin, correct(turnMs));
+    }
+    return seen;
+  };
 
-  it("takes 5 seconds from every rival on a correct guess", () => {
-    const game = run(brutal(3), begin, correct(10_000));
-    expect(game.teams.map((t) => t.timeLeft)).toEqual([LIMIT - 10_000, LIMIT - 5_000, LIMIT - 5_000]);
-    expect(game.lastTurn.attacker).toBe(0);
+  it("moves to harder words as the clocks run down, the same for every team", () => {
+    expect(levels("original", 20_000, 10)).toEqual([1, 1, 1, 1, 2, 2, 2, 2, 3, 3]);
   });
 
-  it("takes 5 seconds from your own clock on a skip", () => {
-    const game = run(brutal(), begin, skip(1_000));
+  it("follows lost lives in bomb mode", () => {
+    let game = run(null, { ...start(2, "relaxed", "bomb"), words: all } as Action);
+    const seen = [];
+    for (let i = 0; i < 5; i++) {
+      seen.push(game.level + 1);
+      game = run(game, ...out);
+    }
+    expect(seen).toEqual([1, 1, 2, 2, 3]);
+  });
+
+  it("starts easy again on a rematch", () => {
+    const game = run(null, { ...start(), words: all } as Action, ...out);
+    expect(run({ ...game, level: 2 }, { type: "rematch" }).level).toBe(0);
+  });
+
+  it("uses all words when a difficulty has none", () => {
+    expect(currentWord({ ...run(null, start()), level: 2 })).toEqual(words[0]);
+  });
+});
+
+describe("forbidden mode", () => {
+  const foul = (now: number): Action => ({ type: "foul", now });
+  const forbidden = (count = 2) => run(null, start(count, "relaxed", "forbidden"), begin);
+
+  it("costs 5 seconds and the word when a forbidden word is said", () => {
+    const game = run(forbidden(), foul(1_000));
     expect(timeLeft(game, 0, 1_000)).toBe(LIMIT - 6_000);
-    expect(run(game, correct(2_000)).teams[0].timeLeft).toBe(LIMIT - 7_000);
+    expect(currentWord(game)).toEqual(words[1]);
+    expect(run(game, correct(2_000)).teams[0]).toMatchObject({ score: 1, timeLeft: LIMIT - 7_000 });
   });
 
-  it("knocks out a team that skips with less than 5 seconds left", () => {
-    const game = run(brutal(3), begin, skip(LIMIT - 4_000));
+  it("knocks out a team that slips with less than 5 seconds left", () => {
+    const game = run(forbidden(3), foul(LIMIT - 4_000));
     expect(game.phase).toBe("handoff");
     expect(game.lastTurn.out).toEqual([0]);
   });
 
-  it("can knock out several rivals with one guess and win", () => {
-    const game = brutal(3, "hectic");
-    game.teams[1].timeLeft = 4_000;
-    game.teams[2].timeLeft = 5_000;
-    const end = run(game, begin, correct());
-    expect(end.phase).toBe("finished");
-    expect(end.lastTurn.out).toEqual([1, 2]);
-    expect(winnerIndex(end)).toBe(0);
+  it("does not exist in other modes, and skipping stays free", () => {
+    const original = run(null, start(), begin);
+    expect(reduce(original, foul(1_000))).toBe(original);
+    expect(run(forbidden(), skip(1_000)).deadline).toBe(LIMIT);
   });
 });
 
 describe("twisted mode", () => {
-  it("gives every team the same twist, then changes it", () => {
-    let game = run(null, start(3, "relaxed", "twisted"));
+  const twistsSeen = (game: Game, turns: number) => {
     const seen = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < turns; i++) {
       seen.push(currentTwist(game));
       game = run(game, begin, correct());
     }
-    expect(seen).toEqual([4, 4, 4, 2, 2, 2, 7]);
+    return seen;
+  };
+  const newTwist = (now: number): Action => ({ type: "newTwist", now });
+
+  it("gives every team the same twist, then changes it", () => {
+    expect(twistsSeen(run(null, start(3, "relaxed", "twisted")), 7)).toEqual([
+      "sing", "sing", "sing", "whisper", "whisper", "whisper", "mime",
+    ]);
   });
 
   it("still changes every lap after a team is out", () => {
-    let game = run(null, start(3, "relaxed", "twisted"), ...out);
-    const seen = [];
-    for (let i = 0; i < 4; i++) {
-      seen.push(currentTwist(game));
-      game = run(game, begin, correct());
-    }
-    expect(seen).toEqual([4, 4, 2, 2]);
+    const game = run(null, start(3, "relaxed", "twisted"), ...out);
+    expect(twistsSeen(game, 4)).toEqual(["sing", "sing", "whisper", "whisper"]);
   });
 
   it("leaves extra time to read a new twist", () => {
@@ -224,6 +261,23 @@ describe("twisted mode", () => {
     expect(game.startsAt).toBe(10_000 + PASS_MS);
     game = run(game, correct(20_000));
     expect(game.startsAt).toBe(20_000 + NEW_TWIST_MS);
+  });
+
+  it("swaps an unpopular twist without costing time or the word", () => {
+    const handoff = run(null, start(2, "hectic", "twisted"));
+    expect(currentTwist(run(handoff, newTwist(0)))).toBe("whisper");
+
+    const game = run(handoff, begin, newTwist(10_000));
+    expect(currentTwist(game)).toBe("whisper");
+    expect(game.phase).toBe("playing");
+    expect(game.startsAt).toBe(10_000 + NEW_TWIST_MS);
+    expect(timeLeft(game, 0, 10_000 + NEW_TWIST_MS)).toBe(LIMIT - 10_000);
+    expect(currentWord(game)).toEqual(currentWord(handoff));
+  });
+
+  it("only swaps twists in this mode", () => {
+    const game = run(null, start());
+    expect(reduce(game, newTwist(0))).toBe(game);
   });
 });
 
