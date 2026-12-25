@@ -1,6 +1,6 @@
 "use client";
 
-import { dictionaries, fill, formatNumber } from "@/lib/i18n";
+import { dictionaries, fill, formatClock, formatNumber } from "@/lib/i18n";
 import { currentPlayers, currentTeamIndex, winnerIndex } from "@/lib/pich/game";
 import { unlockSound } from "@/lib/pich/sound";
 import { type ScreenProps, teamStyle } from "./shared";
@@ -62,9 +62,16 @@ export function Finished({ lang, game, dispatch }: ScreenProps) {
     );
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-8 px-5 py-10">
-      <h1 className="text-center font-display text-6xl leading-tight text-saffron wrap-break-word">
-        {fill(t.winner, { name: game.teams[winner].name })}
-      </h1>
+      <header className="text-center">
+        <h1 className="font-display text-6xl leading-tight text-saffron wrap-break-word">
+          {fill(t.winner, { name: game.teams[winner].name })}
+        </h1>
+        <p className="mt-2 text-xl font-bold">
+          {fill(t.timeRemaining, {
+            time: formatClock(lang, game.teams[winner].timeLeft),
+          })}
+        </p>
+      </header>
       <section>
         <h2 className="font-display text-2xl">{t.scores}</h2>
         <ul className="mt-3 space-y-2">

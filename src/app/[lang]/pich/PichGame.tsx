@@ -8,7 +8,7 @@ import { Finished, Handoff } from "./Screens";
 import { Setup } from "./Setup";
 
 // Change the version when the shape of Game changes, so old saves are ignored.
-const storageKey = (lang: Locale) => `korsi:pich:v2:${lang}`;
+const storageKey = (lang: Locale) => `korsi:pich:v3:${lang}`;
 
 function loadGame(lang: Locale): Game | null {
   try {

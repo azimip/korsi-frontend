@@ -4,6 +4,8 @@ import {
   currentPlayers,
   currentWord,
   type Game,
+  type Pace,
+  PASS_MS,
   reduce,
   shuffle,
   timeLeft,
@@ -13,13 +15,14 @@ import {
 const words = Array.from({ length: 8 }, (_, id) => ({ id, text: `w${id}` }));
 const LIMIT = 120_000;
 
-const start = (count = 2): Action => ({
+const start = (count = 2, pace: Pace = "relaxed"): Action => ({
   type: "start",
   teams: ["a", "b", "c", "d"].slice(0, count).map((t) => ({
     name: t.toUpperCase(),
     players: [`${t}1`, `${t}2`] as [string, string],
   })),
   minutes: 2,
+  pace,
   words,
 });
 const run = (game: Game | null, ...actions: Action[]) =>
@@ -113,6 +116,43 @@ describe("Pich rules", () => {
       expect(reduce(handoff, action)).toBe(handoff);
     }
     expect(reduce(handoff, { type: "quit" })).toBeNull();
+  });
+});
+
+describe("hectic pace", () => {
+  const playing = run(null, start(2, "hectic"), begin, correct(10_000));
+
+  it("shows the next team's word right away and holds their clock for a second", () => {
+    expect(playing.phase).toBe("playing");
+    expect(currentPlayers(playing).describer).toBe("b1");
+    expect(timeLeft(playing, 1, 10_000 + PASS_MS)).toBe(LIMIT);
+    expect(timeLeft(playing, 1, 10_000 + PASS_MS + 3_000)).toBe(LIMIT - 3_000);
+  });
+
+  it("ignores a double tap while the phone is being passed", () => {
+    expect(reduce(playing, correct(10_300))).toBe(playing);
+    expect(reduce(playing, skip(10_300))).toBe(playing);
+    expect(run(playing, correct(10_000 + PASS_MS)).teams[1].score).toBe(1);
+  });
+
+  it("gives no extra second after a skip", () => {
+    expect(run(playing, skip(12_000)).deadline).toBe(playing.deadline);
+  });
+
+  it("stops for a breath when a team is out", () => {
+    const game = run(null, start(3, "hectic"), begin, { type: "timeUp" });
+    expect(game.phase).toBe("handoff");
+    expect(game.justOut).toBe(0);
+  });
+
+  it("pauses without changing the player, the word or the time left", () => {
+    const paused = run(playing, { type: "pause", now: 15_000 });
+    expect(paused.phase).toBe("handoff");
+    expect(paused.teams[1].timeLeft).toBe(LIMIT - 4_000);
+    expect(currentWord(paused)).toEqual(currentWord(playing));
+    expect(paused.seat).toBe(playing.seat);
+    const early = run(playing, { type: "pause", now: 10_500 });
+    expect(early.teams[1].timeLeft).toBe(LIMIT);
   });
 });
 

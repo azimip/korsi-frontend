@@ -35,6 +35,7 @@ it("plays a whole game from setup to the winner", async () => {
   type("Name of player 1, team 1", "Sara");
   type("Name of player 2, team 1", "Ali");
   fireEvent.click(screen.getByRole("radio", { name: "1 min" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Relaxed" }));
   await startGame();
 
   expect(heading()).toBe("Sara");
@@ -58,6 +59,31 @@ it("plays a whole game from setup to the winner", async () => {
   tap("Show the word");
   wait(46);
   expect(heading()).toBe("Team 2 wins!");
+  expect(screen.getByText("with 0:40 left on the clock")).toBeTruthy();
+});
+
+it("moves straight to the next team's word by default", async () => {
+  render(<PichGame lang="en" />);
+  await startGame();
+  tap("Show the word");
+  wait(10);
+  tap("Correct");
+  tap("Correct"); // An accidental double tap must not score for the next team.
+
+  expect(strip()).toEqual(["Team 11:501 pts", "Team 22:000 pts"]);
+  wait(1);
+  expect(strip()[1]).toBe("Team 22:000 pts");
+  wait(2);
+  expect(strip()[1]).toBe("Team 21:580 pts");
+  tap("Correct");
+  expect(strip()[1]).toBe("Team 21:581 pts");
+
+  wait(3);
+  tap("Pause");
+  wait(60);
+  expect(strip()[0]).toBe("Team 11:481 pts");
+  tap("Show the word");
+  expect(screen.getByRole("timer").textContent).toBe("1:48");
 });
 
 it("carries on without a team that runs out of time", async () => {

@@ -10,8 +10,11 @@ import {
   MAX_TEAMS,
   MIN_TEAMS,
   MINUTE_OPTIONS,
+  type Pace,
+  PACES,
   shuffle,
 } from "@/lib/pich/game";
+import { Choice } from "./Choice";
 import { teamStyle } from "./shared";
 
 type TeamForm = { id: number; name: string; players: [string, string] };
@@ -31,6 +34,7 @@ export function Setup({
     Array.from({ length: MIN_TEAMS }, (_, id) => emptyTeam(id)),
   );
   const [minutes, setMinutes] = useState<number>(DEFAULT_MINUTES);
+  const [pace, setPace] = useState<Pace>("hectic");
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
 
   const defaultName = (index: number) =>
@@ -56,6 +60,7 @@ export function Setup({
           ],
         })),
         minutes,
+        pace,
         words,
       });
     } catch {
@@ -142,26 +147,28 @@ export function Setup({
           )}
         </fieldset>
 
-        <fieldset className="mt-8">
-          <legend className="font-display text-2xl">{t.pich.time}</legend>
-          <div className="mt-3 grid grid-cols-4 gap-2">
-            {MINUTE_OPTIONS.map((option) => (
-              <label
-                key={option}
-                className="btn btn-quiet cursor-pointer px-1 text-base has-checked:border-cream has-checked:bg-cream has-checked:text-night has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-saffron"
-              >
-                <input
-                  type="radio"
-                  name="minutes"
-                  checked={minutes === option}
-                  onChange={() => setMinutes(option)}
-                  className="sr-only"
-                />
-                {fill(t.pich.minutes, { n: formatNumber(lang, option) })}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <Choice
+          legend={t.pich.time}
+          name="minutes"
+          value={minutes}
+          onChange={setMinutes}
+          options={MINUTE_OPTIONS.map((option) => ({
+            value: option,
+            label: fill(t.pich.minutes, { n: formatNumber(lang, option) }),
+          }))}
+        />
+
+        <Choice
+          legend={t.pich.pace}
+          name="pace"
+          value={pace}
+          onChange={setPace}
+          options={PACES.map((option) => ({
+            value: option,
+            label: t.pich.paces[option].name,
+          }))}
+          hint={t.pich.paces[pace].hint}
+        />
 
         {status === "error" && (
           <p role="alert" className="mt-6 rounded-2xl bg-dusk p-4">

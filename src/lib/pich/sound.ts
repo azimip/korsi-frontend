@@ -22,6 +22,8 @@ function beep(frequency: number, seconds: number, volume: number) {
 
 export const playTick = () => beep(880, 0.08, 0.2);
 
+export const playCorrect = () => beep(1320, 0.18, 0.25);
+
 export function playTimeUp() {
   beep(196, 0.9, 0.5);
   navigator.vibrate?.([200, 100, 200]);

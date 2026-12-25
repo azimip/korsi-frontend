@@ -3,6 +3,17 @@ export const MAX_TEAMS = 4;
 export const MINUTE_OPTIONS = [1, 2, 3, 5] as const;
 export const DEFAULT_MINUTES = 2;
 
+/** Clocks wait this long after a correct guess, while the phone is passed on. */
+export const PASS_MS = 1_000;
+
+/**
+ * hectic: the next word shows as soon as a guess is correct, so the previous
+ * player sees it too and nobody can fake a guess.
+ * relaxed: the clocks stop until the next player asks for the word.
+ */
+export const PACES = ["hectic", "relaxed"] as const;
+export type Pace = (typeof PACES)[number];
+
 export type Word = { id: number; text: string };
 export type TeamSetup = { name: string; players: [string, string] };
 export type Team = TeamSetup & {
@@ -13,6 +24,7 @@ export type Team = TeamSetup & {
 
 export type Game = {
   phase: "handoff" | "playing" | "finished";
+  pace: Pace;
   teams: Team[];
   /** Milliseconds each team starts with. */
   timeLimit: number;
@@ -24,6 +36,8 @@ export type Game = {
   words: Word[];
   /** Position in the shuffled words. Keeps advancing across rematches. */
   cursor: number;
+  /** When the current team's clock starts. Taps before this are ignored. */
+  startsAt: number;
   /** When the current team's clock hits zero. Only meaningful while playing. */
   deadline: number;
   /** The team that ran out of time on the previous turn, if any. */
@@ -31,11 +45,12 @@ export type Game = {
 };
 
 export type Action =
-  | { type: "start"; teams: TeamSetup[]; minutes: number; words: Word[] }
+  | { type: "start"; teams: TeamSetup[]; minutes: number; pace: Pace; words: Word[] }
   | { type: "beginTurn"; now: number }
   | { type: "correct"; now: number }
   | { type: "skip"; now: number }
   | { type: "timeUp" }
+  | { type: "pause"; now: number }
   | { type: "rematch" }
   | { type: "quit" };
 
@@ -79,14 +94,21 @@ function nextSeat(teams: Team[], seat: number): number {
   return next;
 }
 
+const startTurn = (game: Game, startsAt: number): Game => ({
+  ...game,
+  phase: "playing",
+  startsAt,
+  deadline: startsAt + game.teams[currentTeamIndex(game)].timeLeft,
+});
+
 /** Ends the current turn, saves the team's changes and passes the phone on. */
-function endTurn(game: Game, changes: Partial<Team>): Game {
+function endTurn(game: Game, changes: Partial<Team>, now: number): Game {
   const current = currentTeamIndex(game);
   const teams = game.teams.map((team, i) =>
     i === current ? { ...team, ...changes } : team,
   );
   const teamsLeft = teams.filter((team) => team.timeLeft > 0).length;
-  return {
+  const next: Game = {
     ...game,
     phase: teamsLeft > 1 ? "handoff" : "finished",
     teams,
@@ -95,6 +117,9 @@ function endTurn(game: Game, changes: Partial<Team>): Game {
     cursor: game.cursor + 1,
     justOut: teams[current].timeLeft === 0 ? current : null,
   };
+  const keepGoing =
+    next.phase === "handoff" && next.pace === "hectic" && next.justOut === null;
+  return keepGoing ? startTurn(next, now + PASS_MS) : next;
 }
 
 /** The rules of Pich. `null` means no game is running (the setup screen). */
@@ -105,32 +130,48 @@ export function reduce(game: Game | null, action: Action): Game | null {
       phase: "handoff",
       teams: action.teams.map((team) => ({ ...team, score: 0, timeLeft: timeLimit })),
       timeLimit,
+      pace: action.pace,
       seat: 0,
       words: action.words,
       cursor: 0,
+      startsAt: 0,
       deadline: 0,
       justOut: null,
     };
   }
   if (!game || action.type === "quit") return null;
 
-  const team = game.teams[currentTeamIndex(game)];
+  const current = currentTeamIndex(game);
+  const team = game.teams[current];
+  const canTap = (now: number) =>
+    game.phase === "playing" && now >= game.startsAt && now < game.deadline;
+
   switch (action.type) {
     case "beginTurn":
       if (game.phase !== "handoff") return game;
-      return { ...game, phase: "playing", deadline: action.now + team.timeLeft };
+      return startTurn(game, action.now);
     case "correct":
-      if (game.phase !== "playing" || action.now >= game.deadline) return game;
-      return endTurn(game, {
-        score: team.score + 1,
-        timeLeft: timeLeft(game, currentTeamIndex(game), action.now),
-      });
+      if (!canTap(action.now)) return game;
+      return endTurn(
+        game,
+        { score: team.score + 1, timeLeft: timeLeft(game, current, action.now) },
+        action.now,
+      );
     case "skip":
-      if (game.phase !== "playing" || action.now >= game.deadline) return game;
+      if (!canTap(action.now)) return game;
       return { ...game, cursor: game.cursor + 1 };
     case "timeUp":
       if (game.phase !== "playing") return game;
-      return endTurn(game, { timeLeft: 0 });
+      return endTurn(game, { timeLeft: 0 }, game.deadline);
+    case "pause":
+      // Same player, same word: pausing must not work as a free skip.
+      if (game.phase !== "playing" || action.now >= game.deadline) return game;
+      return {
+        ...game,
+        phase: "handoff",
+        teams: game.teams.map((t, i) => ({ ...t, timeLeft: timeLeft(game, i, action.now) })),
+        justOut: null,
+      };
     case "rematch":
       if (game.phase !== "finished") return game;
       return {

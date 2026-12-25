@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { dictionaries, formatClock } from "@/lib/i18n";
-import { currentTeamIndex, currentWord, timeLeft } from "@/lib/pich/game";
-import { playTick, playTimeUp, unlockSound } from "@/lib/pich/sound";
+import { dictionaries, fill, formatClock } from "@/lib/i18n";
+import {
+  currentPlayers,
+  currentTeamIndex,
+  currentWord,
+  timeLeft,
+} from "@/lib/pich/game";
+import { playCorrect, playTick, playTimeUp, unlockSound } from "@/lib/pich/sound";
 import { type ScreenProps, teamStyle } from "./shared";
 import { TeamStrip } from "./TeamStrip";
 
@@ -55,9 +60,13 @@ export function Playing({ lang, game, dispatch }: ScreenProps) {
 
   const team = currentTeamIndex(game);
   const left = timeLeft(game, team, now);
+  const isPassing = now < game.startsAt;
   const tap = (type: "correct" | "skip") => {
+    const tappedAt = Date.now();
+    if (tappedAt < game.startsAt) return;
     unlockSound(); // A refresh during the turn locks sound again.
-    dispatch({ type, now: Date.now() });
+    if (type === "correct") playCorrect();
+    dispatch({ type, now: tappedAt });
   };
 
   return (
@@ -73,7 +82,14 @@ export function Playing({ lang, game, dispatch }: ScreenProps) {
       />
       <div className="mx-auto flex w-full max-w-md grow flex-col gap-4">
         <TeamStrip lang={lang} game={game} now={now} />
-        <div className="flex grow flex-col items-center rounded-3xl bg-cream p-6 text-night">
+        <div className="relative flex grow flex-col items-center rounded-3xl bg-cream p-6 text-night">
+          <button
+            type="button"
+            onClick={() => dispatch({ type: "pause", now: Date.now() })}
+            className="absolute end-3 top-3 p-3 font-bold"
+          >
+            {t.pause}
+          </button>
           <p role="timer" className="font-display text-5xl tabular-nums">
             {formatClock(lang, left)}
           </p>
@@ -83,18 +99,23 @@ export function Playing({ lang, game, dispatch }: ScreenProps) {
           >
             {currentWord(game).text}
           </p>
+          <p className="text-center text-lg font-bold">
+            {fill(t.whoPlays, currentPlayers(game))}
+          </p>
         </div>
         <button
           type="button"
           onClick={() => tap("correct")}
-          className="btn min-h-24 bg-cream text-3xl text-night"
+          aria-disabled={isPassing}
+          className="btn min-h-24 bg-cream text-3xl text-night aria-disabled:opacity-50"
         >
           {t.correct}
         </button>
         <button
           type="button"
           onClick={() => tap("skip")}
-          className="btn btn-quiet min-h-16 bg-night text-xl"
+          aria-disabled={isPassing}
+          className="btn btn-quiet min-h-16 bg-night text-xl aria-disabled:opacity-50"
         >
           {t.skip}
         </button>
