@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@custom-variant lang-fa (&:where(:lang(fa), :lang(fa) *));
+
+@theme {
+  --color-night: #2b0a1a;
+  --color-dusk: #451430;
+  --color-cream: #fff3df;
+  --color-rose: #e9bcc0;
+  --color-saffron: #ffb727;
+}
+
+@theme inline {
+  --font-sans: var(--font-vazirmatn);
+  --font-display: var(--font-lalezar);
+}
+
+body {
+  background: var(--color-night);
+  color: var(--color-cream);
+  font-family: var(--font-sans), sans-serif;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-saffron);
+  outline-offset: 3px;
+}
+
+@layer components {
+  .btn {
+    @apply flex min-h-14 w-full items-center justify-center rounded-2xl px-6 py-3 text-center text-lg font-bold transition-transform active:scale-[0.98];
+  }
+  .btn-main {
+    @apply bg-saffron text-night;
+  }
+  .btn-quiet {
+    @apply border-2 border-rose/40 text-cream;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
