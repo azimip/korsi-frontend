@@ -1,12 +1,16 @@
 import type { Locale } from "@/lib/i18n";
 import type { Word } from "./game";
 
-export async function fetchWords(lang: Locale): Promise<Word[]> {
-  const response = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL}/api/pich/words/?lang=${lang}`,
-  );
-  if (!response.ok) throw new Error(`Words request failed: ${response.status}`);
-  const words: Word[] = await response.json();
-  if (words.length === 0) throw new Error("The word list is empty");
-  return words;
+// Same-origin on purpose: next.config.ts forwards /api to the backend.
+async function fetchList<T>(name: string, lang: Locale): Promise<T[]> {
+  const response = await fetch(`/api/pich/${name}?lang=${lang}`);
+  if (!response.ok) throw new Error(`${name} request failed: ${response.status}`);
+  const items: T[] = await response.json();
+  if (items.length === 0) throw new Error(`No ${name} for ${lang}`);
+  return items;
 }
+
+export const fetchWords = (lang: Locale) => fetchList<Word>("words", lang);
+
+export const fetchTwists = async (lang: Locale) =>
+  (await fetchList<{ text: string }>("twists", lang)).map((twist) => twist.text);

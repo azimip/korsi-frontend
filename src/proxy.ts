@@ -10,6 +10,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except Next.js internals and files such as favicon.ico
-  matcher: "/((?!_next|.*\\..*).*)",
+  // Everything except the API, Next.js internals and files such as favicon.ico
+  matcher: "/((?!api/|_next|.*\\..*).*)",
 };
