@@ -10,14 +10,26 @@ import {
   MAX_TEAMS,
   MIN_TEAMS,
   MINUTE_OPTIONS,
+  type Mode,
+  MODES,
   type Pace,
   PACES,
   shuffle,
 } from "@/lib/pich/game";
+import { load, save } from "@/lib/storage";
 import { Choice } from "./Choice";
 import { teamStyle } from "./shared";
 
+type SavedSetup = {
+  mode: Mode;
+  pace: Pace;
+  minutes: number;
+  teams: TeamForm[];
+};
+
 type TeamForm = { id: number; name: string; players: [string, string] };
+
+const setupKey = (lang: Locale) => `korsi:pich:setup:v1:${lang}`;
 
 const emptyTeam = (id: number): TeamForm => ({ id, name: "", players: ["", ""] });
 
@@ -29,12 +41,15 @@ export function Setup({
   dispatch: Dispatch<Action>;
 }) {
   const t = dictionaries[lang];
-  const nextId = useRef(MIN_TEAMS);
-  const [teams, setTeams] = useState(() =>
-    Array.from({ length: MIN_TEAMS }, (_, id) => emptyTeam(id)),
+  // Start from the last game's setup, so nobody has to retype names.
+  const [saved] = useState(() => load<SavedSetup>(setupKey(lang)));
+  const [teams, setTeams] = useState(
+    () => saved?.teams ?? Array.from({ length: MIN_TEAMS }, (_, id) => emptyTeam(id)),
   );
-  const [minutes, setMinutes] = useState<number>(DEFAULT_MINUTES);
-  const [pace, setPace] = useState<Pace>("hectic");
+  const nextId = useRef(Math.max(...teams.map((team) => team.id)) + 1);
+  const [mode, setMode] = useState<Mode>(saved?.mode ?? "original");
+  const [minutes, setMinutes] = useState<number>(saved?.minutes ?? DEFAULT_MINUTES);
+  const [pace, setPace] = useState<Pace>(saved?.pace ?? "hectic");
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
 
   const defaultName = (index: number) =>
@@ -50,8 +65,11 @@ export function Setup({
     setStatus("loading");
     try {
       const words = shuffle(await fetchWords(lang));
+      save(setupKey(lang), { mode, pace, minutes, teams } satisfies SavedSetup);
       dispatch({
         type: "start",
+        mode,
+        twists: shuffle(t.pich.twists.map((_, i) => i)),
         teams: teams.map(({ name, players: [first, second] }, i) => ({
           name: name.trim() || defaultName(i),
           players: [
@@ -74,16 +92,47 @@ export function Setup({
         {t.brand}
       </Link>
       <h1 className="font-display text-6xl leading-tight text-saffron">{t.pich.name}</h1>
-      <ol className="mt-3 list-decimal space-y-2 lang-fa:list-[persian] ps-5 leading-relaxed marker:font-bold marker:text-saffron">
-        {t.pich.howTo.map((step) => (
-          <li key={step} className="ps-1">
-            {step}
-          </li>
-        ))}
-      </ol>
 
-      <form onSubmit={start} className="mt-8">
+      <form onSubmit={start} className="mt-4">
         <fieldset>
+          <legend className="font-display text-2xl">{t.pich.pickMode}</legend>
+          <div className="mt-3 space-y-3">
+            {MODES.map((option) => (
+              <label
+                key={option}
+                className="block cursor-pointer rounded-2xl border-2 border-rose/40 px-5 py-3 has-checked:border-cream has-checked:bg-cream has-checked:text-night has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-saffron"
+              >
+                <input
+                  type="radio"
+                  name="mode"
+                  checked={mode === option}
+                  onChange={() => setMode(option)}
+                  aria-label={t.pich.modes[option].name}
+                  className="sr-only"
+                />
+                <span className="font-display text-2xl">{t.pich.modes[option].name}</span>
+                <span className="block text-sm leading-relaxed">
+                  {t.pich.modes[option].hint}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <details className="mt-4">
+          <summary className="cursor-pointer py-2 font-bold text-saffron">
+            {t.pich.howToTitle}
+          </summary>
+          <ol className="mt-1 list-decimal space-y-2 ps-5 leading-relaxed marker:font-bold marker:text-saffron lang-fa:list-[persian]">
+            {[...t.pich.howTo, ...t.pich.modes[mode].rules].map((step) => (
+              <li key={step} className="ps-1">
+                {step}
+              </li>
+            ))}
+          </ol>
+        </details>
+
+        <fieldset className="mt-6">
           <legend className="font-display text-2xl">{t.pich.teams}</legend>
           <ul className="mt-3 space-y-3">
             {teams.map((team, i) => (
@@ -147,16 +196,18 @@ export function Setup({
           )}
         </fieldset>
 
-        <Choice
-          legend={t.pich.time}
-          name="minutes"
-          value={minutes}
-          onChange={setMinutes}
-          options={MINUTE_OPTIONS.map((option) => ({
-            value: option,
-            label: fill(t.pich.minutes, { n: formatNumber(lang, option) }),
-          }))}
-        />
+        {mode !== "bomb" && (
+          <Choice
+            legend={t.pich.time}
+            name="minutes"
+            value={minutes}
+            onChange={setMinutes}
+            options={MINUTE_OPTIONS.map((option) => ({
+              value: option,
+              label: fill(t.pich.minutes, { n: formatNumber(lang, option) }),
+            }))}
+          />
+        )}
 
         <Choice
           legend={t.pich.pace}

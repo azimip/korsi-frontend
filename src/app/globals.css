@@ -2,6 +2,9 @@
 
 @custom-variant lang-fa (&:where(:lang(fa), :lang(fa) *));
 
+/* Small phones, and larger ones once the browser bars take their share. */
+@custom-variant short (@media (max-height: 700px));
+
 @theme {
   --color-night: #2b0a1a;
   --color-dusk: #451430;

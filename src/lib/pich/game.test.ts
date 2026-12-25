@@ -3,7 +3,10 @@ import {
   type Action,
   currentPlayers,
   currentWord,
+  currentTwist,
   type Game,
+  type Mode,
+  NEW_TWIST_MS,
   type Pace,
   PASS_MS,
   reduce,
@@ -15,8 +18,14 @@ import {
 const words = Array.from({ length: 8 }, (_, id) => ({ id, text: `w${id}` }));
 const LIMIT = 120_000;
 
-const start = (count = 2, pace: Pace = "relaxed"): Action => ({
+const start = (
+  count = 2,
+  pace: Pace = "relaxed",
+  mode: Mode = "original",
+): Action => ({
   type: "start",
+  mode,
+  twists: [4, 2, 7],
   teams: ["a", "b", "c", "d"].slice(0, count).map((t) => ({
     name: t.toUpperCase(),
     players: [`${t}1`, `${t}2`] as [string, string],
@@ -27,7 +36,7 @@ const start = (count = 2, pace: Pace = "relaxed"): Action => ({
 });
 const run = (game: Game | null, ...actions: Action[]) =>
   actions.reduce(reduce, game) as Game;
-const begin: Action = { type: "beginTurn", now: 0 };
+const begin: Action = { type: "beginTurn", now: 0, fuse: 30_000 };
 const correct = (now = 10_000): Action => ({ type: "correct", now });
 const skip = (now = 1_000): Action => ({ type: "skip", now });
 const out: Action[] = [begin, { type: "timeUp" }];
@@ -60,6 +69,7 @@ describe("Pich rules", () => {
     const game = run(null, start(), begin, correct(10_000), begin, correct(5_000), {
       type: "beginTurn",
       now: 500_000,
+      fuse: 0,
     });
     expect(timeLeft(game, 0, 501_000)).toBe(LIMIT - 11_000);
     expect(timeLeft(game, 1, 501_000)).toBe(LIMIT - 5_000);
@@ -75,7 +85,7 @@ describe("Pich rules", () => {
   it("drops a team that runs out of time and skips its seats", () => {
     const game = run(null, start(3), begin, correct(), ...out);
     expect(game.phase).toBe("handoff");
-    expect(game.justOut).toBe(1);
+    expect(game.lastTurn.out).toEqual([1]);
     expect(describers(game, 5)).toEqual(["c1", "a2", "c2", "a1", "c1"]);
   });
 
@@ -142,7 +152,7 @@ describe("hectic pace", () => {
   it("stops for a breath when a team is out", () => {
     const game = run(null, start(3, "hectic"), begin, { type: "timeUp" });
     expect(game.phase).toBe("handoff");
-    expect(game.justOut).toBe(0);
+    expect(game.lastTurn.out).toEqual([0]);
   });
 
   it("pauses without changing the player, the word or the time left", () => {
@@ -153,6 +163,106 @@ describe("hectic pace", () => {
     expect(paused.seat).toBe(playing.seat);
     const early = run(playing, { type: "pause", now: 10_500 });
     expect(early.teams[1].timeLeft).toBe(LIMIT);
+  });
+});
+
+describe("brutal mode", () => {
+  const brutal = (count = 2, pace: Pace = "relaxed") => run(null, start(count, pace, "brutal"));
+
+  it("takes 5 seconds from every rival on a correct guess", () => {
+    const game = run(brutal(3), begin, correct(10_000));
+    expect(game.teams.map((t) => t.timeLeft)).toEqual([LIMIT - 10_000, LIMIT - 5_000, LIMIT - 5_000]);
+    expect(game.lastTurn.attacker).toBe(0);
+  });
+
+  it("takes 5 seconds from your own clock on a skip", () => {
+    const game = run(brutal(), begin, skip(1_000));
+    expect(timeLeft(game, 0, 1_000)).toBe(LIMIT - 6_000);
+    expect(run(game, correct(2_000)).teams[0].timeLeft).toBe(LIMIT - 7_000);
+  });
+
+  it("knocks out a team that skips with less than 5 seconds left", () => {
+    const game = run(brutal(3), begin, skip(LIMIT - 4_000));
+    expect(game.phase).toBe("handoff");
+    expect(game.lastTurn.out).toEqual([0]);
+  });
+
+  it("can knock out several rivals with one guess and win", () => {
+    const game = brutal(3, "hectic");
+    game.teams[1].timeLeft = 4_000;
+    game.teams[2].timeLeft = 5_000;
+    const end = run(game, begin, correct());
+    expect(end.phase).toBe("finished");
+    expect(end.lastTurn.out).toEqual([1, 2]);
+    expect(winnerIndex(end)).toBe(0);
+  });
+});
+
+describe("twisted mode", () => {
+  it("gives every team the same twist, then changes it", () => {
+    let game = run(null, start(3, "relaxed", "twisted"));
+    const seen = [];
+    for (let i = 0; i < 7; i++) {
+      seen.push(currentTwist(game));
+      game = run(game, begin, correct());
+    }
+    expect(seen).toEqual([4, 4, 4, 2, 2, 2, 7]);
+  });
+
+  it("still changes every lap after a team is out", () => {
+    let game = run(null, start(3, "relaxed", "twisted"), ...out);
+    const seen = [];
+    for (let i = 0; i < 4; i++) {
+      seen.push(currentTwist(game));
+      game = run(game, begin, correct());
+    }
+    expect(seen).toEqual([4, 4, 2, 2]);
+  });
+
+  it("leaves extra time to read a new twist", () => {
+    let game = run(null, start(2, "hectic", "twisted"), begin, correct(10_000));
+    expect(game.startsAt).toBe(10_000 + PASS_MS);
+    game = run(game, correct(20_000));
+    expect(game.startsAt).toBe(20_000 + NEW_TWIST_MS);
+  });
+});
+
+describe("bomb mode", () => {
+  const bomb = (count = 2, pace: Pace = "hectic") => run(null, start(count, pace, "bomb"), begin);
+
+  it("keeps one fuse burning across turns, except while passing", () => {
+    const game = run(bomb(), correct(10_000));
+    expect(game.phase).toBe("playing");
+    expect(game.deadline).toBe(30_000 + PASS_MS);
+  });
+
+  it("keeps the fuse across relaxed handoffs and pauses", () => {
+    const relaxed = run(bomb(2, "relaxed"), correct(10_000), { type: "beginTurn", now: 60_000, fuse: 99_000 });
+    expect(relaxed.deadline).toBe(80_000);
+    const paused = run(bomb(), { type: "pause", now: 12_000 }, { type: "beginTurn", now: 60_000, fuse: 99_000 });
+    expect(paused.deadline).toBe(78_000);
+  });
+
+  it("costs the team holding it a life, then lights a new fuse", () => {
+    const game = run(bomb(), correct(10_000), { type: "timeUp" });
+    expect(game.teams.map((t) => t.lives)).toEqual([3, 2]);
+    expect(game.lastTurn).toMatchObject({ boom: 1, out: [] });
+    expect(game.phase).toBe("handoff");
+    expect(run(game, { type: "beginTurn", now: 0, fuse: 42_000 }).deadline).toBe(42_000);
+  });
+
+  it("ends when only one team has lives left", () => {
+    let game = bomb();
+    for (let i = 0; i < 5; i++) game = run(game, { type: "timeUp" }, begin);
+    expect(game.phase).toBe("finished");
+    expect(game.teams.map((t) => t.lives)).toEqual([0, 1]);
+    expect(winnerIndex(game)).toBe(1);
+    expect(run(game, { type: "rematch" }).teams.map((t) => t.lives)).toEqual([3, 3]);
+  });
+
+  it("does not touch the team clocks", () => {
+    const game = run(bomb(), correct(10_000), skip(12_000));
+    expect(game.teams.every((t) => t.timeLeft === LIMIT)).toBe(true);
   });
 });
 
