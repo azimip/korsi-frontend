@@ -202,9 +202,11 @@ it("undoes a mistaken tap", async () => {
   render(<PichGame lang="en" />);
   await startGame();
   tap("Show the word");
-  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  const undo = () => screen.getByRole<HTMLButtonElement>("button", { name: "Undo" });
+  expect(undo().disabled).toBe(true);
   const word = screen.getByText(/^word-/).textContent;
   tap("Correct");
+  expect(undo().disabled).toBe(false);
   tap("Undo");
   expect(strip()[0]).toBe("Team 12:000 pts");
   expect(screen.getByText(/^word-/).textContent).toBe(word);

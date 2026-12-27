@@ -102,15 +102,14 @@ export function Playing({ lang, game, dispatch }: ScreenProps) {
       <div className="mx-auto flex w-full max-w-md grow flex-col gap-4 short:gap-2">
         <TeamStrip lang={lang} game={game} now={now} />
         <div className="relative flex grow flex-col items-center rounded-3xl bg-cream p-6 text-night short:p-3">
-          {game.undo && (
-            <button
-              type="button"
-              onClick={() => dispatch({ type: "undo", now: Date.now() })}
-              className="absolute start-3 top-3 p-3 font-bold short:start-1 short:top-0"
-            >
-              {t.undo}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={!game.undo}
+            onClick={() => dispatch({ type: "undo", now: Date.now() })}
+            className="absolute start-3 top-3 p-3 font-bold disabled:cursor-default disabled:opacity-35 short:start-1 short:top-0"
+          >
+            {t.undo}
+          </button>
           <button
             type="button"
             onClick={() => dispatch({ type: "pause", now: Date.now() })}
