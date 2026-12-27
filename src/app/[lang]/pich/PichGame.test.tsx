@@ -266,6 +266,7 @@ it("plays Hard Pich with hard words only", async () => {
   for (let i = 0; i < 12; i++) {
     const id = Number(screen.getByText(/^word-/).textContent!.split("-")[1]);
     expect(mixed[id].difficulty).toBe(3);
-    tap("Skip");
+    fireEvent.click(screen.getByRole("button", { name: /^Skip.*−1 point$/ }));
   }
+  expect(strip()[0]).toMatch(/[-−]12 pts$/);
 });

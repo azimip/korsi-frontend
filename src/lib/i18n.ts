@@ -61,10 +61,11 @@ const en = {
       },
       hard: {
         name: "Hard Pich",
-        hint: "Only the hard words, right from the start.",
+        hint: "Only the hard words, and every skip costs a point.",
         rules: [
           "No warm-up here: every single word is a hard one.",
-          "Your team’s clock only runs on your turn. Skipping is free, but the clock keeps going.",
+          "Each skip costs your team 1 point, and your score can drop below zero.",
+          "Your team’s clock only runs on your turn, and it keeps going when you skip.",
           "A team that runs out of time is out. The last team with time left wins.",
         ],
       },
@@ -138,6 +139,7 @@ const en = {
     undo: "Undo",
     correct: "Correct",
     skip: "Skip",
+    skipCost: "−1 point",
     foul: "Said it!",
     foulCost: "−5 seconds",
     forbidden: "Don’t say",
@@ -179,10 +181,11 @@ const fa: Dictionary = {
       },
       hard: {
         name: "پیچ سخت",
-        hint: "فقط کلمه‌های سخت، از همون اول.",
+        hint: "فقط کلمه‌های سخت، هر رد کردن هم یه امتیاز کم می‌کنه.",
         rules: [
           "اینجا از کلمه‌ی آسون خبری نیست، همه‌شون سختن.",
-          "وقت هر تیم فقط تو نوبت خودش می‌ره. اگه کلمه‌ای رو بلد نبودی ردش کن، فقط وقتت می‌ره.",
+          "هر کلمه‌ای رو رد کنی، یه امتیاز از تیمت کم می‌شه. امتیازتون منفی هم می‌تونه بشه!",
+          "وقت هر تیم فقط تو نوبت خودش می‌ره. رد کردن هم وقت رو نگه نمی‌داره.",
           "هر تیمی وقتش تموم بشه حذفه. آخرین تیمی که وقت داشته باشه می‌بره.",
         ],
       },
@@ -256,6 +259,7 @@ const fa: Dictionary = {
     undo: "برگردون",
     correct: "درسته",
     skip: "ردش کن",
+    skipCost: "۱ امتیاز کم",
     foul: "گفت!",
     foulCost: "۵ ثانیه کم",
     forbidden: "نگو",

@@ -163,9 +163,10 @@ export function Playing({ lang, game, dispatch }: ScreenProps) {
             type="button"
             onClick={() => tap("skip")}
             aria-disabled={isPassing}
-            className="btn btn-quiet min-h-16 bg-night text-xl aria-disabled:opacity-50 short:min-h-13"
+            className="btn btn-quiet min-h-16 flex-col bg-night py-1 text-xl leading-tight aria-disabled:opacity-50 short:min-h-13"
           >
             {t.skip}
+            {game.mode === "hard" && <span className="text-sm">{t.skipCost}</span>}
           </button>
           {game.mode === "forbidden" && (
             <button

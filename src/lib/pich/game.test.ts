@@ -308,6 +308,28 @@ describe("undo", () => {
   });
 });
 
+describe("hard mode", () => {
+  const hard = run(null, start(2, "hectic", "hard"), begin);
+
+  it("takes a point from the team that skips, even below zero", () => {
+    const game = run(hard, skip(1_000), skip(2_000), correct(3_000), skip(5_000));
+    expect(game.teams.map((t) => t.score)).toEqual([-1, -1]);
+    expect(timeLeft(game, 0, 5_000)).toBe(LIMIT - 3_000);
+  });
+
+  it("gives the point back on undo", () => {
+    const game = run(hard, skip(1_000), skip(2_000), { type: "undo", now: 3_000 });
+    expect(game.teams.map((t) => t.score)).toEqual([-1, 0]);
+  });
+
+  it("keeps skipping free of points in the other modes", () => {
+    for (const mode of ["original", "forbidden", "twisted", "bomb"] as const) {
+      const game = run(null, start(2, "hectic", mode), begin, skip());
+      expect(game.teams[0].score).toBe(0);
+    }
+  });
+});
+
 describe("forbidden mode", () => {
   const foul = (now: number): Action => ({ type: "foul", now });
   const forbidden = (count = 2) => run(null, start(count, "relaxed", "forbidden"), begin);

@@ -9,11 +9,13 @@ export const PASS_MS = 1_000;
 export const NEW_TWIST_MS = 3_000;
 /** Forbidden: what saying a forbidden word costs. */
 export const PENALTY_MS = 5_000;
+/** Hard: points lost for skipping a word. Scores can go below zero. */
+export const SKIP_COST = 1;
 export const BOMB_LIVES = 3;
 
 /**
  * original: every team has a clock, the last one with time left wins.
- * hard: original, with only the hardest words.
+ * hard: original, with only the hardest words, and skipping costs a point.
  * forbidden: original, plus three words per word that nobody may say.
  * twisted: original, plus a rule for describing that changes every lap.
  * bomb: no clocks. A hidden fuse burns; the team holding it loses a life.
@@ -324,9 +326,17 @@ export function reduce(game: Game | null, action: Action): Game | null {
         action.now,
       );
     }
-    case "skip":
+    case "skip": {
       if (!canTap(action.now)) return game;
-      return drawWord({ ...game, undo: snapshot(game, action.now) });
+      const cost = game.mode === "hard" ? SKIP_COST : 0;
+      return drawWord({
+        ...game,
+        teams: game.teams.map((team, i) =>
+          i === current ? { ...team, score: team.score - cost } : team,
+        ),
+        undo: snapshot(game, action.now),
+      });
+    }
     case "foul": {
       if (game.mode !== "forbidden" || !canTap(action.now)) return game;
       const deadline = game.deadline - PENALTY_MS;
