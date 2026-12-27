@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Quilt } from "@/components/Quilt";
 import { dictionaries, isLocale } from "@/lib/i18n";
+import { PARTY_GAMES, partyText } from "@/lib/party";
 
 export default async function Home({ params }: PageProps<"/[lang]">) {
   const { lang } = await params;
@@ -28,6 +29,21 @@ export default async function Home({ params }: PageProps<"/[lang]">) {
               {t.pich.play}
             </Link>
           </section>
+          <ul className="mt-8 space-y-3">
+            {PARTY_GAMES.map((game) => (
+              <li key={game}>
+                <Link
+                  href={`/${lang}/${game}`}
+                  className="block rounded-2xl border-2 border-rose/40 px-5 py-3"
+                >
+                  <span className="font-display text-2xl">{partyText[lang].games[game].name}</span>
+                  <span className="block text-sm leading-relaxed text-rose">
+                    {partyText[lang].games[game].hint}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
           <p className="mt-6 text-sm text-rose">{t.more}</p>
         </div>
       </div>

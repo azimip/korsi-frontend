@@ -22,6 +22,8 @@ body {
   background: var(--color-night);
   color: var(--color-cream);
   font-family: var(--font-sans), sans-serif;
+  /* Pulling down must not reload the page in the middle of a game. */
+  overscroll-behavior: none;
 }
 
 button {

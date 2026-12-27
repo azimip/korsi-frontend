@@ -23,3 +23,4 @@ Checks: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`
 - `src/lib/i18n.ts`: languages, text and number formatting
 - `src/lib/pich/game.ts`: Pich rules as a pure reducer, no UI
 - `src/app/[lang]/pich/`: Pich screens
+- `src/app/[lang]/[game]/`: the party games (Spy, On Your Forehead, Hot Potato, Most Likely To), texts in `src/lib/party.ts`
