@@ -198,6 +198,36 @@ it("allows two to four teams", () => {
   expect(screen.getByRole("button", { name: "Remove Team 4" })).toBeTruthy();
 });
 
+it("undoes a mistaken tap", async () => {
+  render(<PichGame lang="en" />);
+  await startGame();
+  tap("Show the word");
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  const word = screen.getByText(/^word-/).textContent;
+  tap("Correct");
+  tap("Undo");
+  expect(strip()[0]).toBe("Team 12:000 pts");
+  expect(screen.getByText(/^word-/).textContent).toBe(word);
+});
+
+it("never repeats a word in later games, in any mode", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<PichGame lang="en" />);
+  const shown: string[] = [];
+  for (const mode of ["Original Pich", "Bomb Pich", "Original Pich"]) {
+    pick(mode);
+    await startGame();
+    tap("Show the word");
+    for (let i = 0; i < 9; i++) {
+      if (i > 0) tap("Skip");
+      shown.push(screen.getByText(/^word-/).textContent!);
+    }
+    tap("Pause");
+    tap("End game");
+  }
+  expect(new Set(shown).size).toBe(27);
+});
+
 it("restores the game and its clock after a refresh", async () => {
   const { unmount } = render(<PichGame lang="en" />);
   await startGame();

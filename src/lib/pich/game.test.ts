@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   type Action,
   currentPlayers,
-  currentWord,
   currentTwist,
   type Game,
   type Mode,
@@ -32,6 +31,7 @@ const start = (
 ): Action => ({
   type: "start",
   mode,
+  seen: [],
   twists: ["sing", "whisper", "mime"],
   teams: ["a", "b", "c", "d"].slice(0, count).map((t) => ({
     name: t.toUpperCase(),
@@ -85,8 +85,8 @@ describe("Pich rules", () => {
   it("keeps the same player and clock running after a skip", () => {
     const before = run(null, start(), begin);
     const game = run(before, skip());
-    expect(currentWord(game)).toEqual(words[1]);
-    expect({ ...game, cursors: before.cursors }).toEqual(before);
+    expect(game.word).toEqual(words[1]);
+    expect(game).toMatchObject({ phase: "playing", seat: before.seat, deadline: before.deadline });
   });
 
   it("drops a team that runs out of time and skips its seats", () => {
@@ -119,12 +119,13 @@ describe("Pich rules", () => {
     const game = run(null, start(), begin, correct(), ...out, { type: "rematch" });
     expect(game.teams.map(({ score, timeLeft }) => [score, timeLeft])).toEqual([[0, LIMIT], [0, LIMIT]]);
     expect(currentPlayers(game)).toEqual({ describer: "a1", guesser: "a2" });
-    expect(currentWord(game)).toEqual(words[2]);
+    expect(game.word).toEqual(words[2]);
   });
 
-  it("starts the word pile over instead of running out", () => {
+  it("starts over with the oldest word instead of running out", () => {
     const game = run(null, start(), begin, ...words.map(() => skip()));
-    expect(currentWord(game)).toEqual(words[0]);
+    expect(game.word).toEqual(words[0]);
+    expect(run(game, skip()).word).toEqual(words[1]);
   });
 
   it("ignores actions that do not fit the phase", () => {
@@ -166,7 +167,7 @@ describe("hectic pace", () => {
     const paused = run(playing, { type: "pause", now: 15_000 });
     expect(paused.phase).toBe("handoff");
     expect(paused.teams[1].timeLeft).toBe(LIMIT - 4_000);
-    expect(currentWord(paused)).toEqual(currentWord(playing));
+    expect(paused.word).toEqual(playing.word);
     expect(paused.seat).toBe(playing.seat);
     const early = run(playing, { type: "pause", now: 10_500 });
     expect(early.teams[1].timeLeft).toBe(LIMIT);
@@ -179,7 +180,7 @@ describe("difficulty", () => {
     let game = run(null, { ...start(2, "relaxed", mode), words: all } as Action);
     const seen = [];
     for (let i = 0; i < turns && game.phase !== "finished"; i++) {
-      expect(currentWord(game).difficulty).toBe(game.level + 1);
+      expect(game.word.difficulty).toBe(game.level + 1);
       seen.push(game.level + 1);
       game = run(game, begin, correct(turnMs));
     }
@@ -205,8 +206,91 @@ describe("difficulty", () => {
     expect(run({ ...game, level: 2 }, { type: "rematch" }).level).toBe(0);
   });
 
-  it("uses all words when a difficulty has none", () => {
-    expect(currentWord({ ...run(null, start()), level: 2 })).toEqual(words[0]);
+  it("uses the closest difficulty when one has no new words", () => {
+    const game = run(null, { ...start(), words: [...makeWords(1), ...makeWords(2)] } as Action, begin);
+    expect(run({ ...game, level: 2 }, skip()).word.difficulty).toBe(2);
+  });
+});
+
+describe("words from earlier games", () => {
+  const all = [...makeWords(1), ...makeWords(2)];
+  const draw = (seen: number[], turns: number) => {
+    let game = run(null, { ...start(), words: all, seen } as Action, begin);
+    const ids = [game.word.id];
+    for (let i = 1; i < turns; i++) {
+      game = run(game, skip());
+      ids.push(game.word.id);
+    }
+    return ids;
+  };
+
+  it("stay away while there are new ones, even of another difficulty", () => {
+    const seen = [103, 100, 201];
+    const ids = draw(seen, all.length - seen.length);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of seen) expect(ids).not.toContain(id);
+  });
+
+  it("come back oldest first once everything has been seen", () => {
+    const seen = [103, 100, 201];
+    expect(draw(seen, all.length + 1).slice(-4, -1)).toEqual(seen);
+  });
+
+  it("may include words that no longer exist", () => {
+    expect(draw([999, 100], 1)).toEqual([101]);
+  });
+});
+
+describe("undo", () => {
+  const undo = (now: number): Action => ({ type: "undo", now });
+
+  it("takes back a mistaken Correct: word, points, clocks and player", () => {
+    const before = run(null, start(2, "hectic"), begin);
+    const game = run(before, correct(10_000), undo(14_000));
+    expect(game.word).toEqual(before.word);
+    expect(game.seat).toBe(0);
+    expect(game.teams.map((t) => t.score)).toEqual([0, 0]);
+    expect(game.phase).toBe("playing");
+    expect(timeLeft(game, 0, 14_000 + PASS_MS)).toBe(LIMIT - 10_000);
+    expect(timeLeft(game, 1, 14_000 + PASS_MS)).toBe(LIMIT);
+  });
+
+  it("does not show the word that was revealed by mistake again", () => {
+    const wrong = run(null, start(2, "hectic"), begin, correct(10_000));
+    const game = run(wrong, undo(10_200), correct(20_000));
+    expect([words[0], wrong.word]).not.toContainEqual(game.word);
+  });
+
+  it("waits for the previous player in relaxed pace", () => {
+    const game = run(null, start(), begin, correct(10_000), undo(12_000));
+    expect(game.phase).toBe("handoff");
+    expect(currentPlayers(game).describer).toBe("a1");
+    expect(game.teams[0].timeLeft).toBe(LIMIT - 10_000);
+  });
+
+  it("takes back a skip and a foul", () => {
+    const skipped = run(null, start(), begin, skip(3_000), undo(4_000));
+    expect(skipped.word).toEqual(words[0]);
+    expect(skipped.phase).toBe("playing");
+
+    const foul: Action = { type: "foul", now: LIMIT - 2_000 };
+    const lost = run(null, start(2, "hectic", "forbidden"), begin, foul);
+    expect(lost.phase).toBe("finished");
+    const game = run(lost, undo(LIMIT));
+    expect(game.phase).toBe("handoff");
+    expect(game.teams[0].timeLeft).toBe(2_000);
+  });
+
+  it("puts the bomb back to how long it had", () => {
+    const game = run(null, start(2, "hectic", "bomb"), begin, correct(10_000), undo(15_000));
+    expect(game.deadline - game.startsAt).toBe(20_000);
+  });
+
+  it("works once, and not after the time ran out", () => {
+    const undone = run(null, start(), begin, skip(3_000), undo(4_000));
+    expect(reduce(undone, undo(5_000))).toBe(undone);
+    const timedOut = run(null, start(3, "hectic"), begin, skip(3_000), { type: "timeUp" });
+    expect(reduce(timedOut, undo(5_000))).toBe(timedOut);
   });
 });
 
@@ -217,7 +301,7 @@ describe("forbidden mode", () => {
   it("costs 5 seconds and the word when a forbidden word is said", () => {
     const game = run(forbidden(), foul(1_000));
     expect(timeLeft(game, 0, 1_000)).toBe(LIMIT - 6_000);
-    expect(currentWord(game)).toEqual(words[1]);
+    expect(game.word).toEqual(words[1]);
     expect(run(game, correct(2_000)).teams[0]).toMatchObject({ score: 1, timeLeft: LIMIT - 7_000 });
   });
 
@@ -272,7 +356,7 @@ describe("twisted mode", () => {
     expect(game.phase).toBe("playing");
     expect(game.startsAt).toBe(10_000 + NEW_TWIST_MS);
     expect(timeLeft(game, 0, 10_000 + NEW_TWIST_MS)).toBe(LIMIT - 10_000);
-    expect(currentWord(game)).toEqual(currentWord(handoff));
+    expect(game.word).toEqual(handoff.word);
   });
 
   it("only swaps twists in this mode", () => {

@@ -64,7 +64,22 @@ export function Handoff({ lang, game, dispatch }: ScreenProps) {
       >
         {t.ready}
       </button>
+      <Undo lang={lang} game={game} dispatch={dispatch} />
     </main>
+  );
+}
+
+/** Takes back the last tap, for when it hits the wrong button. */
+function Undo({ lang, game, dispatch }: ScreenProps) {
+  if (!game.undo) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => dispatch({ type: "undo", now: Date.now() })}
+      className="btn btn-quiet"
+    >
+      {dictionaries[lang].pich.undo}
+    </button>
   );
 }
 
@@ -126,6 +141,7 @@ export function Finished({ lang, game, dispatch }: ScreenProps) {
         >
           {t.newGame}
         </button>
+        <Undo lang={lang} game={game} dispatch={dispatch} />
       </div>
     </main>
   );

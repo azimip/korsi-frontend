@@ -6,7 +6,6 @@ import { randomBeat } from "@/lib/pich/bomb";
 import {
   currentPlayers,
   currentTeamIndex,
-  currentWord,
   timeLeft,
 } from "@/lib/pich/game";
 import {
@@ -78,7 +77,7 @@ export function Playing({ lang, game, dispatch }: ScreenProps) {
 
   const team = currentTeamIndex(game);
   const left = timeLeft(game, team, now);
-  const word = currentWord(game);
+  const { word } = game;
   const isPassing = now < game.startsAt;
   const tap = (type: "correct" | "skip" | "foul") => {
     const tappedAt = Date.now();
@@ -103,9 +102,15 @@ export function Playing({ lang, game, dispatch }: ScreenProps) {
       <div className="mx-auto flex w-full max-w-md grow flex-col gap-4 short:gap-2">
         <TeamStrip lang={lang} game={game} now={now} />
         <div className="relative flex grow flex-col items-center rounded-3xl bg-cream p-6 text-night short:p-3">
-          <p className="absolute start-3 top-3 p-3 font-bold short:start-1 short:top-0">
-            {fill(t.level, { n: formatNumber(lang, game.level + 1) })}
-          </p>
+          {game.undo && (
+            <button
+              type="button"
+              onClick={() => dispatch({ type: "undo", now: Date.now() })}
+              className="absolute start-3 top-3 p-3 font-bold short:start-1 short:top-0"
+            >
+              {t.undo}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => dispatch({ type: "pause", now: Date.now() })}
@@ -116,10 +121,13 @@ export function Playing({ lang, game, dispatch }: ScreenProps) {
           {isBomb ? (
             <Bomb className="size-24 short:size-14" />
           ) : (
-            <p role="timer" className="mb-3 font-display text-5xl tabular-nums short:mb-1 short:text-3xl">
+            <p role="timer" className="font-display text-5xl tabular-nums short:text-3xl">
               {formatClock(lang, left)}
             </p>
           )}
+          <p className="mb-2 text-sm font-bold short:mb-1">
+            {fill(t.level, { n: formatNumber(lang, game.level + 1) })}
+          </p>
           <Twist lang={lang} game={game} dispatch={dispatch} />
           <div className="my-auto w-full py-2 text-center">
             <p

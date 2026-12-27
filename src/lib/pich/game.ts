@@ -46,7 +46,7 @@ export type Team = TeamSetup & {
   lives: number;
 };
 
-export type Game = {
+type State = {
   phase: "handoff" | "playing" | "finished";
   mode: Mode;
   pace: Pace;
@@ -61,11 +61,8 @@ export type Game = {
   /** Shuffled rules for Twisted Pich. Moves on every lap, or when players ask. */
   twists: string[];
   twistCursor: number;
-  /** Shuffled words, one pile per difficulty. */
-  piles: Word[][];
-  /** Position in each pile. Keeps advancing across rematches. */
-  cursors: number[];
-  /** The pile in use, from 0. Only changes between laps, so it is fair. */
+  word: Word;
+  /** Index of the difficulty in use, from 0. Only changes between laps, so it is fair. */
   level: number;
   /** When the current clock or fuse starts. Taps before this are ignored. */
   startsAt: number;
@@ -82,6 +79,15 @@ export type Game = {
   };
 };
 
+export type Game = State & {
+  /** Shuffled words nobody has seen yet, one pile per difficulty. */
+  piles: Word[][];
+  /** Words already seen, oldest first. Only used once every pile is empty. */
+  seen: Word[];
+  /** Everything as it was when the last button was tapped, for undo. */
+  undo: State | null;
+};
+
 export type Action =
   | {
       type: "start";
@@ -90,6 +96,8 @@ export type Action =
       teams: TeamSetup[];
       minutes: number;
       words: Word[];
+      /** Ids of words shown in earlier games, oldest first. */
+      seen: number[];
       twists: string[];
     }
   /** `fuse` is only used when a new bomb has to be lit. */
@@ -101,27 +109,43 @@ export type Action =
   /** Twisted: nobody likes the rule, so swap it. */
   | { type: "newTwist"; now: number }
   | { type: "timeUp" }
+  | { type: "undo"; now: number }
   | { type: "pause"; now: number }
   | { type: "rematch" }
   | { type: "quit" };
 
 const NOTHING: Game["lastTurn"] = { out: [], boom: null };
 
-export function currentWord({ piles, cursors, level }: Game) {
-  const pile = piles[level];
-  return pile[cursors[level] % pile.length];
+/**
+ * Takes the next word: from the current difficulty if it has any left, then
+ * from the closest one, and only then from the words seen longest ago.
+ */
+function drawWord(game: Game): Game {
+  const [pile] = game.piles
+    .map((words, level) => ({ words, level, distance: Math.abs(level - game.level) }))
+    .filter(({ words }) => words.length > 0)
+    .sort((a, b) => a.distance - b.distance);
+  if (!pile) {
+    const [word, ...rest] = game.seen;
+    return { ...game, word, seen: [...rest, word] };
+  }
+  const [word, ...rest] = pile.words;
+  return {
+    ...game,
+    word,
+    piles: game.piles.map((words, level) => (level === pile.level ? rest : words)),
+    seen: [...game.seen, word],
+  };
 }
 
-const nextWord = (game: Game): Game => ({
-  ...game,
-  cursors: game.cursors.map((cursor, i) => (i === game.level ? cursor + 1 : cursor)),
-});
-
-function sortIntoPiles(words: Word[]): Word[][] {
-  return Array.from({ length: LEVELS }, (_, i) => {
-    const pile = words.filter((word) => word.difficulty === i + 1);
-    return pile.length > 0 ? pile : words;
-  });
+function sortWords(words: Word[], seenIds: number[]) {
+  const byId = new Map(words.map((word) => [word.id, word]));
+  const seen = [...new Set(seenIds)].flatMap((id) => byId.get(id) ?? []);
+  const isSeen = new Set(seen);
+  const piles = Array.from({ length: LEVELS }, (_, i) =>
+    words.filter((word) => word.difficulty === i + 1 && !isSeen.has(word)),
+  );
+  return { piles, seen };
 }
 
 export const currentTwist = (game: Game) =>
@@ -190,7 +214,7 @@ function endTurn(
 ): Game {
   const out = teams.flatMap((team, i) => (isIn(game.teams[i]) && !isIn(team) ? [i] : []));
   const next: Game = {
-    ...nextWord(game),
+    ...game,
     teams,
     lastTurn: { ...NOTHING, ...events, out },
   };
@@ -204,6 +228,7 @@ function endTurn(
     next.twistCursor++;
     next.level = levelFor(next);
   }
+  Object.assign(next, drawWord(next));
 
   // Hectic goes straight on, except after a bang or a knockout.
   if (game.pace === "relaxed" || out.length > 0 || next.lastTurn.boom !== null) {
@@ -235,11 +260,19 @@ const freeze = (game: Game, now: number): Game => ({
   lastTurn: NOTHING,
 });
 
+/** Remembers this moment, so that the tap that follows can be undone. */
+function snapshot(game: Game, now: number): State {
+  const { piles, seen, undo, ...state } = freeze(game, now);
+  return state;
+}
+
 /** The rules of Pich. `null` means no game is running (the setup screen). */
 export function reduce(game: Game | null, action: Action): Game | null {
   if (action.type === "start") {
     const timeLimit = action.minutes * 60_000;
-    return {
+    return drawWord({
+      ...sortWords(action.words, action.seen),
+      word: action.words[0],
       phase: "handoff",
       mode: action.mode,
       pace: action.pace,
@@ -253,14 +286,13 @@ export function reduce(game: Game | null, action: Action): Game | null {
       seat: 0,
       twists: action.twists,
       twistCursor: 0,
-      piles: sortIntoPiles(action.words),
-      cursors: Array<number>(LEVELS).fill(0),
       level: 0,
       startsAt: 0,
       deadline: 0,
       fuse: 0,
       lastTurn: NOTHING,
-    };
+      undo: null,
+    });
   }
   if (!game || action.type === "quit") return null;
 
@@ -276,34 +308,46 @@ export function reduce(game: Game | null, action: Action): Game | null {
       if (!canTap(action.now)) return game;
       const { teams, fuse } = freeze(game, action.now);
       return endTurn(
-        { ...game, fuse },
+        { ...game, fuse, undo: snapshot(game, action.now) },
         teams.map((team, i) => (i === current ? { ...team, score: team.score + 1 } : team)),
         action.now,
       );
     }
     case "skip":
-      return canTap(action.now) ? nextWord(game) : game;
+      if (!canTap(action.now)) return game;
+      return drawWord({ ...game, undo: snapshot(game, action.now) });
     case "foul": {
       if (game.mode !== "forbidden" || !canTap(action.now)) return game;
       const deadline = game.deadline - PENALTY_MS;
-      return action.now >= deadline ? timeUp(game) : { ...nextWord(game), deadline };
+      const next = { ...game, undo: snapshot(game, action.now) };
+      return action.now >= deadline ? timeUp(next) : { ...drawWord(next), deadline };
     }
     case "newTwist": {
       if (game.mode !== "twisted") return game;
-      const next = { ...game, twistCursor: game.twistCursor + 1 };
+      // Undo would bring the old twist back, so it has to go.
+      const next = { ...game, twistCursor: game.twistCursor + 1, undo: null };
       if (game.phase === "handoff") return next;
       if (game.phase !== "playing" || action.now >= game.deadline) return game;
       return startTurn(freeze(next, action.now), action.now + NEW_TWIST_MS);
     }
     case "timeUp":
-      return game.phase === "playing" ? timeUp(game) : game;
+      return game.phase === "playing" ? timeUp({ ...game, undo: null }) : game;
+    case "undo": {
+      if (!game.undo) return game;
+      // The word that replaced it has been seen, so it stays used.
+      const restored: Game = { ...game, ...game.undo, undo: null };
+      const isSamePlayer = game.undo.seat === game.seat;
+      const keepGoing =
+        game.phase === "playing" && (game.pace === "hectic" || isSamePlayer);
+      return keepGoing ? startTurn(restored, action.now + PASS_MS) : restored;
+    }
     case "pause":
       // Same player, same word: pausing must not work as a free skip.
       if (game.phase !== "playing" || action.now >= game.deadline) return game;
       return freeze(game, action.now);
     case "rematch":
       if (game.phase !== "finished") return game;
-      return {
+      return drawWord({
         ...game,
         phase: "handoff",
         teams: game.teams.map((team) => ({
@@ -317,6 +361,7 @@ export function reduce(game: Game | null, action: Action): Game | null {
         level: 0,
         fuse: 0,
         lastTurn: NOTHING,
-      };
+        undo: null,
+      });
   }
 }

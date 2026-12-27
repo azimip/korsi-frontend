@@ -16,6 +16,7 @@ import {
   PACES,
   shuffle,
 } from "@/lib/pich/game";
+import { loadSeen } from "@/lib/pich/seen";
 import { load, save } from "@/lib/storage";
 import { Choice } from "./Choice";
 import { teamStyle } from "./shared";
@@ -76,6 +77,7 @@ export function Setup({
         type: "start",
         mode,
         twists: shuffle(twists),
+        seen: loadSeen(lang),
         words: shuffle(
           mode === "forbidden" ? words.filter((word) => word.forbidden.length > 0) : words,
         ),
