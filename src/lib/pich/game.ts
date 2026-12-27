@@ -13,11 +13,12 @@ export const BOMB_LIVES = 3;
 
 /**
  * original: every team has a clock, the last one with time left wins.
+ * hard: original, with only the hardest words.
  * forbidden: original, plus three words per word that nobody may say.
  * twisted: original, plus a rule for describing that changes every lap.
  * bomb: no clocks. A hidden fuse burns; the team holding it loses a life.
  */
-export const MODES = ["original", "forbidden", "twisted", "bomb"] as const;
+export const MODES = ["original", "hard", "forbidden", "twisted", "bomb"] as const;
 export type Mode = (typeof MODES)[number];
 
 /**
@@ -30,6 +31,13 @@ export type Pace = (typeof PACES)[number];
 
 /** Words get harder in this many steps. Matches the ratings in the admin. */
 export const LEVELS = 3;
+
+/** The words a mode can use. */
+export function wordsFor(mode: Mode, words: Word[]): Word[] {
+  if (mode === "hard") return words.filter((word) => word.difficulty === LEVELS);
+  if (mode === "forbidden") return words.filter((word) => word.forbidden.length > 0);
+  return words;
+}
 
 export type Word = {
   id: number;
@@ -186,8 +194,11 @@ export function shuffle<T>(items: readonly T[], random = Math.random): T[] {
   return result;
 }
 
+const firstLevel = (mode: Mode) => (mode === "hard" ? LEVELS - 1 : 0);
+
 /** Which pile fits how much of all the time (or lives) has been used up. */
 function levelFor({ mode, teams, timeLimit }: Game): number {
+  if (mode === "hard") return firstLevel(mode);
   const left = teams.reduce(
     (sum, team) =>
       sum + (mode === "bomb" ? team.lives / BOMB_LIVES : team.timeLeft / timeLimit),
@@ -286,7 +297,7 @@ export function reduce(game: Game | null, action: Action): Game | null {
       seat: 0,
       twists: action.twists,
       twistCursor: 0,
-      level: 0,
+      level: firstLevel(action.mode),
       startsAt: 0,
       deadline: 0,
       fuse: 0,
@@ -358,7 +369,7 @@ export function reduce(game: Game | null, action: Action): Game | null {
         })),
         seat: 0,
         twistCursor: game.twistCursor + 1,
-        level: 0,
+        level: firstLevel(game.mode),
         fuse: 0,
         lastTurn: NOTHING,
         undo: null,

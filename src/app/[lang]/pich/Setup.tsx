@@ -15,6 +15,7 @@ import {
   type Pace,
   PACES,
   shuffle,
+  wordsFor,
 } from "@/lib/pich/game";
 import { loadSeen } from "@/lib/pich/seen";
 import { load, save } from "@/lib/storage";
@@ -78,9 +79,7 @@ export function Setup({
         mode,
         twists: shuffle(twists),
         seen: loadSeen(lang),
-        words: shuffle(
-          mode === "forbidden" ? words.filter((word) => word.forbidden.length > 0) : words,
-        ),
+        words: shuffle(wordsFor(mode, words)),
         teams: teams.map(({ name, players: [first, second] }, i) => ({
           name: name.trim() || defaultName(i),
           players: [
@@ -95,6 +94,12 @@ export function Setup({
       setStatus("error");
     }
   }
+
+  const steps = [
+    ...t.pich.howTo,
+    ...(mode === "hard" ? [] : [t.pich.getsHarder]),
+    ...t.pich.modes[mode].rules,
+  ];
 
   return (
     <main className="mx-auto min-h-dvh max-w-md px-6 pt-5 pb-10">
@@ -134,7 +139,7 @@ export function Setup({
             {t.pich.howToTitle}
           </summary>
           <ol className="mt-1 list-decimal space-y-2 ps-5 leading-relaxed marker:font-bold marker:text-saffron lang-fa:list-[persian]">
-            {[...t.pich.howTo, ...t.pich.modes[mode].rules].map((step) => (
+            {steps.map((step) => (
               <li key={step} className="ps-1">
                 {step}
               </li>

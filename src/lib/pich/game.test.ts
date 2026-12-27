@@ -12,6 +12,7 @@ import {
   shuffle,
   timeLeft,
   winnerIndex,
+  wordsFor,
 } from "./game";
 
 const makeWords = (difficulty: number) =>
@@ -204,6 +205,19 @@ describe("difficulty", () => {
   it("starts easy again on a rematch", () => {
     const game = run(null, { ...start(), words: all } as Action, ...out);
     expect(run({ ...game, level: 2 }, { type: "rematch" }).level).toBe(0);
+  });
+
+  it("stays on the hardest words in hard mode, also on a rematch", () => {
+    const hard = wordsFor("hard", all);
+    expect(hard).toHaveLength(8);
+    let game = run(null, { ...start(2, "relaxed", "hard"), words: hard } as Action);
+    // More turns than there are hard words, so they also have to be reused.
+    for (let i = 0; i < 11; i++) {
+      expect([game.level, game.word.difficulty]).toEqual([2, 3]);
+      game = run(game, begin, correct());
+    }
+    game = run(game, ...out, { type: "rematch" });
+    expect([game.phase, game.level, game.word.difficulty]).toEqual(["handoff", 2, 3]);
   });
 
   it("uses the closest difficulty when one has no new words", () => {

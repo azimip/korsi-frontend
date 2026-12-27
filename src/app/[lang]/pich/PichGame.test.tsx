@@ -252,3 +252,20 @@ it("lets people retry when the words fail to load", async () => {
   await startGame();
   expect(screen.getByRole("button", { name: "Show the word" })).toBeTruthy();
 });
+
+it("plays Hard Pich with hard words only", async () => {
+  const mixed = words.map((word, i) => ({ ...word, difficulty: (i % 3) + 1 }));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => mixed })));
+  render(<PichGame lang="en" />);
+  expect(screen.getByText("The words get harder as the game goes on.")).toBeTruthy();
+  pick("Hard Pich");
+  expect(screen.queryByText("The words get harder as the game goes on.")).toBeNull();
+  await startGame();
+  tap("Show the word");
+  expect(screen.getByText("Level 3")).toBeTruthy();
+  for (let i = 0; i < 12; i++) {
+    const id = Number(screen.getByText(/^word-/).textContent!.split("-")[1]);
+    expect(mixed[id].difficulty).toBe(3);
+    tap("Skip");
+  }
+});

@@ -59,6 +59,15 @@ const en = {
           "A team that runs out of time is out. The last team with time left wins.",
         ],
       },
+      hard: {
+        name: "Hard Pich",
+        hint: "Only the hard words, right from the start.",
+        rules: [
+          "No warm-up here: every single word is a hard one.",
+          "Your team’s clock only runs on your turn. Skipping is free, but the clock keeps going.",
+          "A team that runs out of time is out. The last team with time left wins.",
+        ],
+      },
       forbidden: {
         name: "Forbidden Pich",
         hint: "Every word comes with three words you can’t say.",
@@ -91,9 +100,9 @@ const en = {
     howTo: [
       "Make teams of two and sit in a circle: one player from each team, then their partners in the same order.",
       "When the phone reaches you, describe the word without saying it. Once your partner gets it, tap Correct and pass the phone on.",
-      "The words get harder as the game goes on.",
       "Tapped the wrong button? Undo brings back the word, the points and the clocks.",
     ],
+    getsHarder: "The words get harder as the game goes on.",
     twist: "The rule",
     newTwist: "Another rule",
     teams: "Teams",
@@ -168,6 +177,15 @@ const fa: Dictionary = {
           "هر تیمی وقتش تموم بشه حذفه. آخرین تیمی که وقت داشته باشه می‌بره.",
         ],
       },
+      hard: {
+        name: "پیچ سخت",
+        hint: "فقط کلمه‌های سخت، از همون اول.",
+        rules: [
+          "اینجا از کلمه‌ی آسون خبری نیست، همه‌شون سختن.",
+          "وقت هر تیم فقط تو نوبت خودش می‌ره. اگه کلمه‌ای رو بلد نبودی ردش کن، فقط وقتت می‌ره.",
+          "هر تیمی وقتش تموم بشه حذفه. آخرین تیمی که وقت داشته باشه می‌بره.",
+        ],
+      },
       forbidden: {
         name: "پیچ ممنوع",
         hint: "هر کلمه سه تا کلمه‌ی ممنوع داره که نباید بگی.",
@@ -200,9 +218,9 @@ const fa: Dictionary = {
     howTo: [
       "تیم‌های دونفره بشید و دور هم بشینید: اول یه نفر از هر تیم، بعد یارهاشون به همون ترتیب.",
       "گوشی که بهت رسید، کلمه رو توضیح بده ولی خودش رو نگو. یارت که درست گفت، «درسته» رو بزن و گوشی رو بده نفر بعدی.",
-      "هر چی بازی جلوتر بره، کلمه‌ها سخت‌تر می‌شن.",
       "دکمه‌ی اشتباهی زدی؟ «برگردون» کلمه و امتیاز و وقت رو برمی‌گردونه.",
     ],
+    getsHarder: "هر چی بازی جلوتر بره، کلمه‌ها سخت‌تر می‌شن.",
     twist: "قانون",
     newTwist: "یه قانون دیگه",
     teams: "تیم‌ها",
